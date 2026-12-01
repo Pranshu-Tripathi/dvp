@@ -541,12 +541,13 @@ func (s *Server) handleAddTicket(w http.ResponseWriter, r *http.Request) {
 		Labels   []string `json:"labels"`
 		Priority string   `json:"priority"`
 		Stage    string   `json:"stage"`
+		After    []string `json:"after"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
-	t, err := s.board.Add(store.Ticket{Title: req.Title, Request: req.Request, Labels: req.Labels, Priority: req.Priority})
+	t, err := s.board.Add(store.Ticket{Title: req.Title, Request: req.Request, Labels: req.Labels, Priority: req.Priority, After: req.After})
 	if err != nil {
 		writeErr(w, ticketStatus(err), err)
 		return
@@ -1678,7 +1679,10 @@ type agentReport struct {
 	Verb string   `json:"verb"`
 	Args []string `json:"args"`
 	Body string   `json:"body"`
-	Flag string   `json:"flag"` // --after for split, --source for answer
+	Flag string   `json:"flag"` // --source for answer
+	// After and Labels are file's and split's; split takes no labels.
+	After  []string `json:"after"`
+	Labels []string `json:"labels"`
 	// By is the ticket the agent belongs to, where it acts on another: a
 	// scoper on one of its sub-tickets.
 	By string `json:"by"`
@@ -1820,7 +1824,7 @@ func (s *Server) report(id string, rep agentReport) (string, error) {
 		if arg == "" {
 			return "", store.TicketError("give the follow-up a title")
 		}
-		c, err := s.board.Add(store.Ticket{Title: arg, Request: rep.Body, Labels: t.Labels, From: id})
+		c, err := s.board.Add(store.Ticket{Title: arg, Request: rep.Body, Labels: append(slices.Clone(t.Labels), rep.Labels...), After: rep.After, From: id})
 		if err != nil {
 			return "", err
 		}
@@ -1829,12 +1833,8 @@ func (s *Server) report(id string, rep agentReport) (string, error) {
 		if rep.Role != roleScope {
 			return "", store.TicketError("only the scoper splits a ticket into parts; file separate work with `dv ticket file`")
 		}
-		var after []string
-		if rep.Flag != "" {
-			after = []string{rep.Flag}
-		}
 		// The scoper wrote it, so it is the part's ticket; nobody requested it in words of their own.
-		c, err := s.board.Add(store.Ticket{Title: arg, Parent: id, After: after, Labels: t.Labels, Base: t.Base, Stage: "plan", Started: "plan"})
+		c, err := s.board.Add(store.Ticket{Title: arg, Parent: id, After: rep.After, Labels: t.Labels, Base: t.Base, Stage: "plan", Started: "plan"})
 		if err != nil {
 			return "", err
 		}

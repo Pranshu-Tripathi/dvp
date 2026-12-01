@@ -10,18 +10,35 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"slices"
 	"strings"
+	"text/tabwriter"
 	"time"
 
 	"dv/internal/gitx"
+	"dv/internal/server"
 	"dv/internal/store"
 )
 
 const ticketUsage = `usage: dv ticket <verb> [args]
 
+Any session, for the board of the repository it works in:
+
+  file "title" [--label L] [--after ID]
+                                     files a ticket into the Inbox; its request comes on stdin
+  list [--stage S] [--label L] [--all] [--full]
+                                     lists open tickets: ID, stage, title, labels, what they wait for
+  update ID [--title T] [--request] [--label L] [--unlabel L]
+            [--after ID] [--not-after ID] [--priority P]
+                                     changes a ticket; --request reads its new request from stdin.
+                                     Title and request change only while it is in the Inbox
+
+--label, --after and --stage repeat, or take a comma-separated list. Stages
+are inbox, scope, plan, build, review and merged; priorities urgent, high,
+normal and low.
+
 For the agents dv starts on a board ticket: reports to the board, for the
-ticket and role dv started the session for. Any other session may only file:
-a ticket into the Inbox of the repository it works in.
+ticket and role dv started the session for.
 
   show [ticket|plan]                 prints the ticket, the plan, open question and review
   write ticket|plan                  saves the document read from stdin
@@ -29,53 +46,128 @@ a ticket into the Inbox of the repository it works in.
   title "..."                        renames the ticket (scoper and planner)
   ready ["one line"]                 hands the stage's work on
   nothing "why"                      tells the reader the ticket needs no change, with the evidence
+  risk low|normal|high "why"         the planner sets the change's risk
   split [--after ID] "title"         files a sub-ticket; its ticket comes on stdin
   suggest "title"                    offers the reader a follow-up; its request comes on stdin
-  file "title"                       files a follow-up in the Inbox; its request comes on stdin
+  file "title" [--label L] [--after ID]
+                                     files a follow-up in the Inbox; its request comes on stdin
   guide                              the reviewer's guide to the branch for the reader, JSON on stdin
   mockup "name"                      keeps an HTML page of how the UI should look, from stdin
   pr "title"                         the builder's pull request title; its description on stdin
   ask "question"                     the builder asks the planner, the planner the scoper
   answer --source S "answer"         the planner answers the builder, the scoper the planner
   reply <ID> changed|answered "..."  answers one of the reader's comments on what you wrote
-
-A scoper acts on one of its sub-tickets with --for ID: show, write ticket,
-answer.
   finding "text"                     the reviewer records a finding
   verdict <ID> fixed|rejected "why"  the builder answers a finding
   recheck <ID> holds|fails "note"    the reviewer checks an answer
+
+A scoper acts on one of its sub-tickets with --for ID: show, write ticket,
+answer.
 `
+
+// verbFlags are the flags each verb reads, so one given to another verb is
+// refused rather than dropped.
+var verbFlags = map[string][]string{
+	"file":   {"label", "after"},
+	"split":  {"after"},
+	"answer": {"source", "for"},
+	"show":   {"for"},
+	"write":  {"for"},
+	"list":   {"stage", "label", "all", "full"},
+	"update": {"title", "request", "label", "unlabel", "after", "not-after", "priority"},
+}
+
+// words is a flag that repeats and takes comma-separated lists.
+type words []string
+
+func (w *words) String() string { return strings.Join(*w, ",") }
+
+func (w *words) Set(v string) error {
+	for p := range strings.SplitSeq(v, ",") {
+		if p = strings.TrimSpace(p); p != "" {
+			*w = append(*w, p)
+		}
+	}
+	return nil
+}
+
+func (w words) ids() []string {
+	out := make([]string, len(w))
+	for i, id := range w {
+		out[i] = strings.ToUpper(id)
+	}
+	return out
+}
+
+type ticketFlags struct {
+	after, notAfter, labels, unlabels, stages words
+	title, priority                           *string
+	request, all, full                        *bool
+}
 
 func ticket(args []string, stdin io.Reader) error {
 	fl := flag.NewFlagSet("dv ticket", flag.ContinueOnError)
 	fl.Usage = func() { fmt.Fprint(fl.Output(), ticketUsage) }
-	after := fl.String("after", "", "split: the sub-ticket this one waits for")
+	var f ticketFlags
+	fl.Var(&f.after, "after", "a ticket it waits for")
+	fl.Var(&f.notAfter, "not-after", "update: a ticket it no longer waits for")
+	fl.Var(&f.labels, "label", "file, update: a label to give it; list: only tickets with it")
+	fl.Var(&f.unlabels, "unlabel", "update: a label to take off")
+	fl.Var(&f.stages, "stage", "list: only tickets at this stage")
+	f.title = fl.String("title", "", "update: its new title")
+	f.priority = fl.String("priority", "", "update: urgent, high, normal or low")
+	f.request = fl.Bool("request", false, "update: its new request, from stdin")
+	f.all = fl.Bool("all", false, "list: merged and archived tickets too")
+	f.full = fl.Bool("full", false, "list: each ticket's request too")
 	source := fl.String("source", "", `answer: what approved thing the answer follows from, or "you"`)
 	part := fl.String("for", "", "the scoper's sub-ticket to act on, in place of its own ticket")
 	if err := fl.Parse(args); err != nil {
 		return helpIsNoError(err)
 	}
-	words := fl.Args()
-	if len(words) == 0 {
+	all := fl.Args()
+	if len(all) == 0 {
 		fl.Usage()
 		return errors.New("name a verb")
 	}
 	// Flags may come after the verb too.
-	if err := fl.Parse(words[1:]); err != nil {
+	if err := fl.Parse(all[1:]); err != nil {
 		return helpIsNoError(err)
 	}
-	verb, rest := words[0], fl.Args()
+	verb, rest := all[0], fl.Args()
+	// And after a title or ID; not after an agent's free text, which may start with a dash.
+	if (verb == "file" || verb == "update") && len(rest) > 0 {
+		if err := fl.Parse(rest[1:]); err != nil {
+			return helpIsNoError(err)
+		}
+		rest = append([]string{rest[0]}, fl.Args()...)
+	}
+	var stray string
+	fl.Visit(func(x *flag.Flag) {
+		if stray == "" && !slices.Contains(verbFlags[verb], x.Name) {
+			stray = x.Name
+		}
+	})
+	if stray != "" {
+		return fmt.Errorf("dv ticket %s doesn't take --%s", verb, stray)
+	}
 
 	root, id, role := os.Getenv("DV_ROOT"), os.Getenv("DV_TICKET"), os.Getenv("DV_ROLE")
-	if id == "" || role == "" {
+	switch verb {
+	case "list":
+		return listTickets(root, rest, f)
+	case "update":
+		// Its own ticket changes through its verbs; others' are the reader's to change.
+		if id != "" {
+			return errors.New("a board ticket's agent doesn't update tickets; the reader does, on the board or by asking another session")
+		}
+		return updateTicket(root, rest, f, stdin)
+	}
+	if id == "" || role == "" || root == "" {
 		// Not naming what marks a ticket's agents, which an agent told it might set.
 		if verb != "file" {
-			return errors.New("this session isn't a board ticket's agent: of dv ticket, it can only file a ticket into the Inbox, with `dv ticket file`")
+			return errors.New("this session isn't a board ticket's agent: of dv ticket, it can file, list and update tickets")
 		}
-		return fileTicket(root, rest, stdin)
-	}
-	if root == "" {
-		return errors.New("this session isn't a board ticket's agent: of dv ticket, it can only file a ticket into the Inbox, with `dv ticket file`")
+		return fileTicket(root, rest, f, stdin)
 	}
 	rep := map[string]any{"role": role, "verb": verb, "args": rest}
 	if *part != "" {
@@ -88,32 +180,17 @@ func ticket(args []string, stdin io.Reader) error {
 			return err
 		}
 		rep["body"] = string(body)
-		rep["flag"] = *after
+		rep["after"], rep["labels"] = f.after.ids(), f.labels
 	case "answer":
 		rep["flag"] = *source
 	}
-	srv, ok := store.Announced(root)
-	if !ok {
-		return fmt.Errorf("no dv is serving %s", root)
-	}
-	b, _ := json.Marshal(rep)
-	req, err := http.NewRequest(http.MethodPost, strings.TrimRight(srv.URL, "/")+"/api/board/"+id+"/agent", bytes.NewReader(b))
+	srv, err := boardServer(root)
 	if err != nil {
 		return err
 	}
-	req.Header.Set("Content-Type", "application/json")
-	store.MarkLocal(req)
-	res, err := (&http.Client{Timeout: 5 * time.Minute}).Do(req)
-	if err != nil {
-		return fmt.Errorf("could not reach dv: %w", err)
-	}
-	defer res.Body.Close()
-	var out struct{ Out, Error string }
-	if err := json.NewDecoder(res.Body).Decode(&out); err != nil {
-		return fmt.Errorf("dv answered %s", res.Status)
-	}
-	if out.Error != "" {
-		return errors.New(out.Error)
+	var out struct{ Out string }
+	if err := call(srv, http.MethodPost, "/api/board/"+id+"/agent", rep, &out, 5*time.Minute); err != nil {
+		return err
 	}
 	fmt.Print(out.Out)
 	if !strings.HasSuffix(out.Out, "\n") {
@@ -123,9 +200,8 @@ func ticket(args []string, stdin io.Reader) error {
 }
 
 // fileTicket files a ticket into the Inbox for a session that isn't a board
-// ticket's agent: the board of the repository it works in, the main
-// checkout's even from a worktree.
-func fileTicket(root string, args []string, stdin io.Reader) error {
+// ticket's agent.
+func fileTicket(root string, args []string, f ticketFlags, stdin io.Reader) error {
 	if len(args) != 1 || strings.TrimSpace(args[0]) == "" {
 		return errors.New(`give the ticket a title: dv ticket file "title", its request on stdin`)
 	}
@@ -133,40 +209,222 @@ func fileTicket(root string, args []string, stdin io.Reader) error {
 	if err != nil {
 		return err
 	}
-	if root == "" {
-		cwd, err := os.Getwd()
-		if err != nil {
-			return err
-		}
-		repo, err := gitx.Open(cwd)
-		if err != nil || !repo.IsGit() {
-			return errors.New("dv ticket file files to a repository's board, and this folder isn't in one")
-		}
-		root = cmp.Or(repo.MainRoot(), repo.Root)
+	srv, err := boardServer(root)
+	if err != nil {
+		return err
 	}
-	srv, ok := store.Announced(root)
-	if !ok {
-		return fmt.Errorf("no dv is serving %s", root)
+	in := map[string]any{"title": strings.TrimSpace(args[0]), "request": strings.TrimSpace(string(body)), "labels": f.labels, "after": f.after.ids()}
+	var out struct{ ID string }
+	if err := call(srv, http.MethodPost, "/api/board", in, &out, time.Minute); err != nil {
+		return err
 	}
-	b, _ := json.Marshal(map[string]string{"title": strings.TrimSpace(args[0]), "request": strings.TrimSpace(string(body))})
-	req, err := http.NewRequest(http.MethodPost, strings.TrimRight(srv.URL, "/")+"/api/board", bytes.NewReader(b))
+	fmt.Printf("Filed %s in the Inbox, where it waits until the reader moves it on.\n", out.ID)
+	return nil
+}
+
+type boardTicket struct {
+	ID, Title, Stage, Request, Priority string
+	Labels, After, Blocked              []string
+	Archived, Ready, Asking             bool
+}
+
+func boardTickets(srv store.Server) ([]boardTicket, error) {
+	var out struct{ Tickets []boardTicket }
+	err := call(srv, http.MethodGet, "/api/board", nil, &out, time.Minute)
+	return out.Tickets, err
+}
+
+func listTickets(root string, args []string, f ticketFlags) error {
+	if len(args) > 0 {
+		return fmt.Errorf("dv ticket list takes only flags, not %q", args[0])
+	}
+	for _, s := range f.stages {
+		if !slices.Contains(store.Stages, s) {
+			return fmt.Errorf("stage %q is not one of %s", s, strings.Join(store.Stages, ", "))
+		}
+	}
+	srv, err := boardServer(root)
+	if err != nil {
+		return err
+	}
+	tickets, err := boardTickets(srv)
+	if err != nil {
+		return err
+	}
+	tickets = slices.DeleteFunc(tickets, func(t boardTicket) bool {
+		if len(f.stages) > 0 && !slices.Contains(f.stages, t.Stage) {
+			return true
+		}
+		// Merged ones are left out unless asked for by stage.
+		if !*f.all && (t.Archived || t.Stage == "merged" && len(f.stages) == 0) {
+			return true
+		}
+		return slices.ContainsFunc(f.labels, func(l string) bool {
+			return !slices.ContainsFunc(t.Labels, func(h string) bool { return strings.EqualFold(h, l) })
+		})
+	})
+	slices.SortStableFunc(tickets, func(a, b boardTicket) int {
+		return slices.Index(store.Stages, a.Stage) - slices.Index(store.Stages, b.Stage)
+	})
+	if len(tickets) == 0 {
+		fmt.Println("No tickets match.")
+		return nil
+	}
+	tw := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
+	for _, t := range tickets {
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n", t.ID, t.Stage, t.Title, strings.Join(t.Labels, ", "), ticketNotes(t))
+		if *f.full && t.Request != "" {
+			tw.Flush()
+			fmt.Println("    " + strings.ReplaceAll(t.Request, "\n", "\n    "))
+			fmt.Println()
+		}
+	}
+	return tw.Flush()
+}
+
+func ticketNotes(t boardTicket) string {
+	var n []string
+	if t.Priority != "" {
+		n = append(n, t.Priority)
+	}
+	// Blocked, not After: a merged one no longer holds it.
+	if len(t.Blocked) > 0 {
+		n = append(n, "waits for "+strings.Join(t.Blocked, ", "))
+	}
+	if t.Asking {
+		n = append(n, "asking the reader")
+	} else if t.Ready {
+		n = append(n, "ready for the reader")
+	}
+	if t.Archived {
+		n = append(n, "archived")
+	}
+	return strings.Join(n, "; ")
+}
+
+func updateTicket(root string, args []string, f ticketFlags, stdin io.Reader) error {
+	if len(args) != 1 {
+		return errors.New("name one ticket: dv ticket update ID [flags]")
+	}
+	id := strings.ToUpper(args[0])
+	srv, err := boardServer(root)
+	if err != nil {
+		return err
+	}
+	tickets, err := boardTickets(srv)
+	if err != nil {
+		return err
+	}
+	i := slices.IndexFunc(tickets, func(t boardTicket) bool { return t.ID == id })
+	if i < 0 {
+		return fmt.Errorf("no ticket %s on the board", id)
+	}
+	t, patch := tickets[i], map[string]any{}
+	if *f.title != "" || *f.request {
+		// Past the Inbox the scoper's ticket says what the change is, not the request.
+		if t.Stage != "inbox" {
+			return fmt.Errorf("%s is past the Inbox, so its title and request are its agents' now; tell them on the board", id)
+		}
+		if *f.title != "" {
+			patch["title"] = *f.title
+		}
+		if *f.request {
+			body, err := io.ReadAll(stdin)
+			if err != nil {
+				return err
+			}
+			if strings.TrimSpace(string(body)) == "" {
+				return errors.New("--request reads the new request from stdin, and it was empty")
+			}
+			patch["request"] = string(body)
+		}
+	}
+	if len(f.labels)+len(f.unlabels) > 0 {
+		labels := slices.DeleteFunc(slices.Clone(t.Labels), func(l string) bool {
+			return slices.ContainsFunc(f.unlabels, func(u string) bool { return strings.EqualFold(u, l) })
+		})
+		patch["labels"] = append(labels, f.labels...)
+	}
+	if len(f.after)+len(f.notAfter) > 0 {
+		drop := f.notAfter.ids()
+		after := slices.DeleteFunc(slices.Clone(t.After), func(a string) bool { return slices.Contains(drop, a) })
+		patch["after"] = append(after, f.after.ids()...)
+	}
+	if *f.priority != "" {
+		patch["priority"] = strings.TrimPrefix(strings.ToLower(*f.priority), "normal")
+	}
+	if len(patch) == 0 {
+		return errors.New("nothing to change: give --title, --request, --label, --unlabel, --after, --not-after or --priority")
+	}
+	if err := call(srv, http.MethodPatch, "/api/board/"+id, patch, nil, time.Minute); err != nil {
+		return err
+	}
+	fmt.Printf("Updated %s.\n", id)
+	return nil
+}
+
+// call sends dv a request as `dv ticket`, decoding its answer into out.
+func call(srv store.Server, method, path string, in, out any, timeout time.Duration) error {
+	var body io.Reader
+	if in != nil {
+		b, _ := json.Marshal(in)
+		body = bytes.NewReader(b)
+	}
+	req, err := http.NewRequest(method, strings.TrimRight(srv.URL, "/")+path, body)
 	if err != nil {
 		return err
 	}
 	req.Header.Set("Content-Type", "application/json")
 	store.MarkLocal(req)
-	res, err := (&http.Client{Timeout: time.Minute}).Do(req)
+	res, err := (&http.Client{Timeout: timeout}).Do(req)
 	if err != nil {
 		return fmt.Errorf("could not reach dv: %w", err)
 	}
 	defer res.Body.Close()
-	var out struct{ ID, Error string }
-	if err := json.NewDecoder(res.Body).Decode(&out); err != nil {
+	b, err := io.ReadAll(res.Body)
+	if err != nil {
+		return err
+	}
+	var e struct{ Error string }
+	if json.Unmarshal(b, &e) != nil {
 		return fmt.Errorf("dv answered %s", res.Status)
 	}
-	if out.Error != "" {
-		return errors.New(out.Error)
+	if e.Error != "" {
+		return errors.New(e.Error)
 	}
-	fmt.Printf("Filed %s in the Inbox, where it waits until the reader moves it on.\n", out.ID)
-	return nil
+	if out == nil {
+		return nil
+	}
+	return json.Unmarshal(b, out)
+}
+
+// boardServer is the dv serving root, a board ticket's agent's, or else a
+// running dv with any checkout of the repository in the working folder open:
+// they share one board, so a worktree's dv serves the main checkout's.
+func boardServer(root string) (store.Server, error) {
+	if root != "" {
+		if s, ok := store.Announced(root); ok {
+			return s, nil
+		}
+		return store.Server{}, fmt.Errorf("no dv is serving %s", root)
+	}
+	cwd, err := os.Getwd()
+	if err != nil {
+		return store.Server{}, err
+	}
+	repo, err := gitx.Open(cwd)
+	if err != nil || !repo.IsGit() {
+		return store.Server{}, errors.New("dv ticket works on a repository's board, and this folder isn't in one")
+	}
+	main := cmp.Or(repo.MainRoot(), repo.Root)
+	roots := []string{main, repo.Root}
+	for _, w := range repo.OtherWorktrees() {
+		roots = append(roots, w.Path)
+	}
+	for _, r := range roots {
+		if s, ok := store.Announced(r); ok && server.Answers(s.URL, r) {
+			return s, nil
+		}
+	}
+	return store.Server{}, fmt.Errorf("no dv has %s or any of its worktrees open; open one in dv to reach its board", main)
 }

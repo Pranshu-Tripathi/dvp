@@ -539,6 +539,15 @@ func TestAnyStageFilesAFollowUpInTheInbox(t *testing.T) {
 	if got, _ := s.board.Get(tk.ID); got.Stage != "plan" || got.Split {
 		t.Fatalf("filing a follow-up changed its source: %+v", got)
 	}
+	if _, err := s.report(tk.ID, agentReport{Role: rolePlanner, Verb: "file", Args: []string{"Labelled"}, Labels: []string{"perf", "cas"}, After: []string{f.ID}}); err != nil {
+		t.Fatal(err)
+	}
+	if l := s.board.List(); l[len(l)-1].Title != "Labelled" || !slices.Equal(l[len(l)-1].Labels, []string{"CAS", "perf"}) || !slices.Equal(l[len(l)-1].After, []string{f.ID}) {
+		t.Fatalf("labels and waits weren't kept: %+v", l[len(l)-1])
+	}
+	if _, err := s.report(tk.ID, agentReport{Role: rolePlanner, Verb: "file", Args: []string{"Nowhere"}, After: []string{"NOPE-1"}}); err == nil {
+		t.Fatal("a follow-up waited for a ticket that isn't there")
+	}
 	s.board.Delete(tk.ID)
 	if got, _ := s.board.Get(f.ID); got.From != "" {
 		t.Fatalf("the follow-up still came from a deleted ticket: %+v", got)
