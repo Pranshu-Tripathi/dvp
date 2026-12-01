@@ -16,6 +16,7 @@
 /* The phone app's look, all of it under html.phone. */
 @import "./phone/phone.css";
 @import "./prompt-library.css";
+@import "./ticket-discord.css";
 @import "@xterm/xterm/css/xterm.css";
 /* Only its woff2 fonts ship; build.mjs leaves the older formats out. */
 @import "katex/dist/katex.min.css";
