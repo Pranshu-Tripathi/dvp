@@ -2837,6 +2837,7 @@ export default function App() {
       {overlay?.type === "settings" && (
         <SettingsOverlay
           key={overlay.at}
+          promptProject={meta?.git && meta.repoRoot === meta.root ? meta.repo : null}
           theme={theme}
           onTheme={setTheme}
           view={view}

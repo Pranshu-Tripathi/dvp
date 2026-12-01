@@ -14,6 +14,7 @@ import { MarkdownDocument, Media, previewKind, PreviewToggle, SvgPreview } from 
 import {
   IconAsk, IconBack, IconBell, IconBolt, IconFile, IconGauge, IconLayers, IconLock, IconPalette, IconRefresh, IconSearch, IconServer, IconShell, IconSpark, IconSplit, IconSymbol, IconX,
 } from "./icons.jsx";
+import { PromptLibrary } from "./PromptLibrary.jsx";
 import { MachineSetting } from "./Machine.jsx";
 import { tabIconJPEG, tabIconURL } from "./favicon.js";
 import { accentOf, ACCENTS, cleanName, CODE_FONTS, NAME_MAX, CODE_SIZES, LOOK_KEYS, lookOn, LOOKS, tabMark, THEMES, UI_FONTS } from "./appearance.js";
@@ -1063,6 +1064,7 @@ export function SettingsOverlay({
   actions,
   ask,
   models,
+  promptProject,
   tab: opening,
 }) {
   // A phone opens on the list of sections, as Android's Settings does; each
@@ -1077,6 +1079,7 @@ export function SettingsOverlay({
     ["diff", "Diff", IconSplit, phone ? "Context and wrapping" : "Layout, context and wrapping"],
     ["notifications", "Notifications", IconBell, "This phone, Telegram, Google Chat"],
     ["agent", "Agent", IconSpark, "Prompts, suggestions, titles"],
+    ...(promptProject ? [["prompts", "Prompts & skills", IconFile, "GitHub source and saved project files"]] : []),
     ["models", "Models", IconLayers, "Sign-ins, Gemini, OpenAI, providers, the picker"],
     ["secrets", "Secrets", IconLock, secretCount ? `${secretCount} masked · asking · .env files` : "Masking, asking, .env files"],
     ...(terminal ? [["terminal", "Terminal", IconShell, "Copying and typing"]] : []),
@@ -1145,6 +1148,7 @@ export function SettingsOverlay({
   function section() {
     return (
       <>
+        {tab === "prompts" && promptProject && <PromptLibrary project={promptProject} />}
         {tab === "appearance" && <AppearanceSettings theme={theme} onTheme={onTheme} settings={settings} onChange={onChange} phoneApp={phoneApp} />}
         {tab === "diff" && (
           <>
