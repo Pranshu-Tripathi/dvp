@@ -91,6 +91,7 @@ type Server struct {
 	stopNotices context.CancelFunc
 
 	board     *store.Board
+	prompts   projectPrompts
 	boardMu   sync.Mutex // one change of a ticket's stage at a time
 	stopBoard func()
 	wtMu      sync.Mutex
@@ -324,6 +325,9 @@ func (s *Server) Handler(base string) http.Handler {
 
 	mux.HandleFunc("GET /api/board", Guarded(s.handleBoard))
 	mux.HandleFunc("POST /api/board", Guarded(s.handleAddTicket))
+	mux.HandleFunc("GET /api/prompt-library", Guarded(s.handlePromptLibrary))
+	mux.HandleFunc("POST /api/prompt-library/preview", Guarded(s.handlePreviewPrompts))
+	mux.HandleFunc("POST /api/prompt-library/apply", Guarded(s.handleApplyPrompts))
 	mux.HandleFunc("POST /api/jira/preview", Guarded(s.handleJiraPreview))
 	mux.HandleFunc("POST /api/jira/import", Guarded(s.handleJiraImport))
 	mux.HandleFunc("GET /api/board/{id}", Guarded(s.handleTicket))
