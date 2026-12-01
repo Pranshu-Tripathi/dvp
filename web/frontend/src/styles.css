@@ -13131,6 +13131,11 @@ a.board-pr:hover {
   padding: 0 16px;
 }
 
+.modal.jira-import {
+  display: block;
+  overflow-y: auto;
+}
+
 .board-form-head {
   padding: 14px 0 6px;
   font-size: var(--fs-lg);

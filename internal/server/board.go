@@ -300,6 +300,7 @@ func (s *Server) handleBoard(w http.ResponseWriter, r *http.Request) {
 		"tickets": s.ticketViews(), "version": version, "drives": s.drivesBoard(),
 		"templates": ReviewTemplates, "base": s.repo.DefaultBranch(), "remote": s.repo.Origin() != nil,
 		"picks": s.newTicketPicks(),
+		"jira": s.board.JiraConfig(),
 	})
 }
 

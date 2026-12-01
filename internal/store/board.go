@@ -33,10 +33,11 @@ var TicketRisks = []string{"high", "", "low"}
 // Ticket is one piece of work on a repository's board. What its agents write -
 // the full ticket and the plan - are Markdown files in its folder, not fields.
 type Ticket struct {
-	ID      string   `json:"id"`
-	Title   string   `json:"title"`
-	Request string   `json:"request,omitempty"` // the words it was created with
-	Labels  []string `json:"labels,omitempty"`
+	Jira    *JiraSource `json:"jira,omitempty"`
+	ID      string      `json:"id"`
+	Title   string      `json:"title"`
+	Request string      `json:"request,omitempty"` // the words it was created with
+	Labels  []string    `json:"labels,omitempty"`
 	// Priority is the reader's: urgent, high or low, "" for normal. It orders
 	// the board; the agents don't see it.
 	Priority string `json:"priority,omitempty"`
@@ -253,10 +254,11 @@ type Finding struct {
 }
 
 type boardDoc struct {
-	Format  int       `json:"format"`
-	Prefix  string    `json:"prefix"`
-	Next    int       `json:"next"`
-	Tickets []*Ticket `json:"tickets"`
+	Jira    JiraConfig `json:"jira,omitzero"`
+	Format  int        `json:"format"`
+	Prefix  string     `json:"prefix"`
+	Next    int        `json:"next"`
+	Tickets []*Ticket  `json:"tickets"`
 }
 
 // SetAsidePlanReview keeps the current plan review among the earlier ones, for
@@ -524,6 +526,20 @@ func (b *Board) Add(t Ticket) (Ticket, error) {
 	if err := b.sync(); err != nil {
 		return Ticket{}, err
 	}
+	before := b.doc
+	added, err := b.appendTicket(t)
+	if err == nil {
+		err = b.file.save(b.doc)
+	}
+	if err != nil {
+		b.doc = before
+		return Ticket{}, err
+	}
+	return added, nil
+}
+
+// appendTicket runs under the board lock. Its caller saves the change.
+func (b *Board) appendTicket(t Ticket) (Ticket, error) {
 	t.Title = strings.TrimSpace(t.Title)
 	t.Request = strings.TrimSpace(t.Request)
 	t.Labels = cleanLabels(t.Labels)
@@ -552,7 +568,7 @@ func (b *Board) Add(t Ticket) (Ticket, error) {
 		t.StartedAt = now
 	}
 	b.doc.Tickets = append(b.doc.Tickets, &t)
-	return t.clone(), b.file.save(b.doc)
+	return t.clone(), nil
 }
 
 // Update changes a ticket by change, which sees the ticket as it is on disk
@@ -665,6 +681,10 @@ func StageIndex(stage string) int { return slices.Index(Stages, stage) }
 
 func (t *Ticket) clone() Ticket {
 	c := *t
+	if t.Jira != nil {
+		source := *t.Jira
+		c.Jira = &source
+	}
 	c.Labels = slices.Clone(t.Labels)
 	c.Images = slices.Clone(t.Images)
 	c.After = slices.Clone(t.After)

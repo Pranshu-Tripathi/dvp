@@ -131,6 +131,20 @@ folder's page or on the hub's own, named by its folder.
   opens it on the Agent view. Closing the task stops its sessions and deletes
   the folder with everything in it.
 
+## Import Jira issues into the board
+
+Open a Git repository’s main checkout in the hub, choose **Board → Import from Jira**,
+and click **Preview issues**. The server uses the account signed in with
+`acli jira auth login`. A blank site uses that account’s site. To use a different
+signed-in site, run `acli jira auth switch` before previewing.
+
+The default search lists open issues assigned to you. Enter a project key to
+narrow it, or supply a full JQL query to replace the default search. A successful
+preview saves these settings on this repository’s board and shows up to 100 matches.
+Select issues and click **Import to Inbox**. Each ticket keeps its Jira link,
+summary, and description. Repeating the import skips existing tickets, including
+archived ones. Importing only reads Jira.
+
 ## Flags
 
 ```
