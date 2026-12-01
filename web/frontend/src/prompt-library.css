@@ -65,6 +65,9 @@
 .pl-saved ul { padding-left: 18px; margin: 0; max-height: 180px; overflow: auto; }
 .pl-error { color: var(--del); overflow-wrap: anywhere; }
 .pl-notice { display: flex; align-items: center; gap: 6px; color: var(--add); }
+.phone .pl-head h2 { display: none; }
+.phone .pl-head p { margin: 0; }
+.phone .pl-file summary, .phone .pl-saved summary { padding-block: 10px; }
 @media (max-width: 540px) {
   .pl-pair { grid-template-columns: 1fr; }
   .pl-panel { padding: 12px; }
