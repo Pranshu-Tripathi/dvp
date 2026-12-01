@@ -18,7 +18,7 @@ func TestJiraBoardImport(t *testing.T) {
 		t.Skip("fake acli uses sh")
 	}
 	// Git reports a physical path for the common directory on macOS.
-	tmp, err := filepath.EvalSymlinks(t.TempDir())
+	tmp, err := filepath.EvalSymlinks(os.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
