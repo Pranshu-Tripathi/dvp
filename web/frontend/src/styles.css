@@ -11303,48 +11303,58 @@ html.phone .hub-start-tip {
   padding: 0 4px;
 }
 
-.board-diff {
-  overflow: hidden;
-  border-radius: var(--r-lg);
-  box-shadow: 0 0 0 1px var(--border-soft);
-  font: var(--fs-sm) / 1.6 var(--font-mono);
+.board-versions-nav {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
 }
 
-.board-diff-line {
-  padding: 0 10px;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
+/* The tint reaches past a block's text by a ring of itself, so marking it
+   moves nothing. */
+.doc-changes [data-chg] {
+  border-radius: var(--r-sm);
+  transition: box-shadow 0.2s;
 }
 
-.board-diff-line.add {
+.doc-changes [data-chg="add"] {
   background: var(--add-bg);
+  box-shadow: 0 0 0 4px var(--add-bg);
 }
 
-.board-diff-line.add::before {
-  content: "+ ";
-  color: var(--add);
-}
-
-.board-diff-line.del {
+.doc-changes [data-chg="del"] {
   background: var(--del-bg);
-  color: var(--fg-2);
-}
-
-.board-diff-line.del::before {
-  content: "- ";
-  color: var(--del);
-}
-
-.board-diff-line:not(.add, .del)::before {
-  content: "  ";
-}
-
-.board-diff-gap {
-  padding: 2px 10px;
-  background: var(--bg-panel);
+  box-shadow: 0 0 0 4px var(--del-bg);
   color: var(--fg-3);
-  font-family: var(--font-ui);
-  font-size: var(--fs-xs);
+  text-decoration: line-through;
+  text-decoration-color: color-mix(in srgb, var(--del) 60%, transparent);
+}
+
+.doc-changes [data-chg].md-chg-at {
+  background: var(--bg-hover);
+  box-shadow: 0 0 0 4px var(--bg-hover), 0 0 0 5px var(--accent);
+}
+
+.doc-changes [data-chg="add"].md-chg-at {
+  box-shadow: 0 0 0 4px var(--add-bg), 0 0 0 5px var(--accent);
+}
+
+.doc-changes [data-chg="del"].md-chg-at {
+  box-shadow: 0 0 0 4px var(--del-bg), 0 0 0 5px var(--accent);
+}
+
+.doc-changes ins,
+.doc-changes .md-ins-atomic {
+  border-radius: 3px;
+  background: var(--add-word);
+  text-decoration: none;
+}
+
+.doc-changes del {
+  border-radius: 3px;
+  background: var(--del-word);
+  color: var(--fg-2);
+  text-decoration-color: color-mix(in srgb, var(--del) 70%, transparent);
 }
 
 /* A comment kept under the block it is about, waiting to be sent. */
@@ -11625,6 +11635,17 @@ html.phone .hub-start-tip {
 .board-prio.low,
 .board-prio-chip.low svg {
   color: var(--fg-3);
+}
+
+.board-risk-pick.high,
+.board-risk.high {
+  color: var(--mod);
+}
+
+.board-risk {
+  flex: none;
+  color: var(--fg-3);
+  font: 500 var(--fs-tag) / 1 var(--font-ui);
 }
 
 .board-prio-label,
@@ -13022,6 +13043,11 @@ a.board-pr:hover {
 .board-fid {
   color: var(--fg-3);
   font: 500 var(--fs-xs) / 1 var(--font-mono);
+}
+
+.board-by {
+  color: var(--fg-3);
+  font: 500 var(--fs-tag) / 1 var(--font-ui);
 }
 
 .board-verdict {

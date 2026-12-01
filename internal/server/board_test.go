@@ -1,6 +1,7 @@
 package server
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -57,6 +58,268 @@ func sayFlag(t *testing.T, s *Server, id, role, verb, flag string, args ...strin
 	s.report(id, agentReport{Role: role, Verb: verb, Args: args, Flag: flag})
 }
 
+// TestAPlanBuiltSliceBySlice: approved slice by slice, each slice is a ticket
+// built from the parent's branch after the one before it, merged back into
+// that branch; after the last, the parent's own builder brings them together.
+func TestAPlanBuiltSliceBySlice(t *testing.T) {
+	r := newTrunkRepo(t)
+	s := r.s
+	parent := r.ticketOn("services", "plan", "", "")
+	s.board.Update(parent.ID, func(x *store.Ticket) error { x.Sessions = map[string]string{rolePlanner: plannerID}; return nil })
+	s.board.SaveDoc(parent.ID, "plan", "## What you get\nServices.\n\n## Slices\n### 1. Deploy an image\nTables.\n\nWorks after this: deploys.\n\n### 2. Restart on crash\nBackoff.\n\n### 3. Roll back\nTen.\n\n## Proven\n- tests\n")
+	if _, err := s.sliceUp(parent.ID); err != nil {
+		t.Fatal(err)
+	}
+	parent, _ = s.board.Get(parent.ID)
+	var slices []store.Ticket
+	for _, x := range s.board.List() {
+		if x.Parent == parent.ID {
+			slices = append(slices, x)
+		}
+	}
+	if !parent.Sliced || parent.Stage != "build" || len(slices) != 3 || slices[1].After[0] != slices[0].ID || slices[2].Slice != 3 {
+		t.Fatalf("sliced: %+v\n%+v", parent, slices)
+	}
+	if doc, _ := s.board.Doc(slices[1].ID, "ticket"); !strings.HasPrefix(doc, "### 2. Restart on crash") || strings.Contains(doc, "Roll back") {
+		t.Fatalf("slice 2's ticket: %q", doc)
+	}
+
+	// The first starts (its builder can't, with no claude here), from the parent's branch.
+	s.startSlices(s.ticketViews())
+	first, _ := s.board.Get(slices[0].ID)
+	if first.Worktree == "" || r.git(first.Worktree, "merge-base", "HEAD", parent.Branch) != r.git(parent.Worktree, "rev-parse", "HEAD") {
+		t.Fatalf("the first slice's worktree: %+v", first)
+	}
+	if s.baseOf(first) != parent.Branch {
+		t.Fatal("a slice isn't compared with its parent's branch")
+	}
+	if second, _ := s.board.Get(slices[1].ID); second.Worktree != "" {
+		t.Fatal("the second slice started before the first was merged")
+	}
+
+	// Built, reviewed and approved: merged into the parent's branch, not main.
+	r.write(filepath.Join(first.Worktree, "deploy.txt"), "deploy\n")
+	r.git(first.Worktree, "add", ".")
+	r.git(first.Worktree, "commit", "-q", "-m", "Deploy an image")
+	s.board.Update(first.ID, func(x *store.Ticket) error { x.Stage, x.Problem = "review", ""; return nil })
+	if _, err := s.moveTicket(first.ID, "merged", ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(parent.Worktree, "deploy.txt")); err != nil {
+		t.Fatal("the slice wasn't merged into its parent's branch")
+	}
+	if r.git(r.s.repo.Root, "ls-remote", "origin", parent.Branch) != "" {
+		t.Fatal("a slice was pushed")
+	}
+
+	s.startSlices(s.ticketViews())
+	second, _ := s.board.Get(slices[1].ID)
+	if _, err := os.Stat(filepath.Join(second.Worktree, "deploy.txt")); err != nil {
+		t.Fatal("the second slice didn't start from the first")
+	}
+
+	// The last merged, the parent's own builder starts.
+	for _, sl := range slices[1:] {
+		s.board.Update(sl.ID, func(x *store.Ticket) error { x.Stage = "merged"; return nil })
+	}
+	s.startSlices(s.ticketViews())
+	if parent, _ = s.board.Get(parent.ID); parent.Sessions[roleBuilder] == "" {
+		t.Fatalf("all slices merged, nobody brings them together: %+v", parent)
+	}
+}
+
+// TestARoundsReviewersWorkSideBySide: each focus has its own reviewer; the
+// round moves on only once all are done, each rechecks only its own findings,
+// and the lead writes the guide.
+func TestARoundsReviewersWorkSideBySide(t *testing.T) {
+	s := boardServer(t)
+	const quality, tests = "00000000-0000-0000-0000-0000000000q1", "00000000-0000-0000-0000-0000000000t1"
+	tk, _ := s.board.Add(store.Ticket{Title: "Services"})
+	tk, _ = s.board.Update(tk.ID, func(x *store.Ticket) error {
+		x.Stage, x.Worktree, x.Branch = "build", t.TempDir(), "services"
+		x.Sessions = map[string]string{roleBuilder: builderID, roleReviewer: reviewerID, "reviewer:quality": quality, "reviewer:tests": tests}
+		x.Rounds = []store.Round{{Phase: "review", Session: reviewerID, Reviews: []store.Review{
+			{Focus: "correctness", Session: reviewerID}, {Focus: "quality", Session: quality}, {Focus: "tests", Session: tests},
+		}}}
+		return nil
+	})
+	phase := func() string { got, _ := s.board.Get(tk.ID); return lastRound(got).Phase }
+
+	say(t, s, tk.ID, "reviewer:quality", "finding", "duplicated parsing")
+	say(t, s, tk.ID, roleReviewer, "ready")
+	say(t, s, tk.ID, "reviewer:tests", "ready")
+	if phase() != "review" {
+		t.Fatal("the round moved on before every reviewer was done")
+	}
+	say(t, s, tk.ID, "reviewer:quality", "ready")
+	got, _ := s.board.Get(tk.ID)
+	if r := lastRound(got); r.Phase != "fix" || r.Findings[0].By != "quality" {
+		t.Fatalf("all done, with a finding: %+v", r)
+	}
+
+	say(t, s, tk.ID, roleBuilder, "verdict", "F1", "fixed", "shared it")
+	say(t, s, tk.ID, roleBuilder, "ready")
+	got, _ = s.board.Get(tk.ID)
+	if r := lastRound(got); r.Phase != "recheck" || !r.Reviews[0].Done || r.Reviews[1].Done || !r.Reviews[2].Done {
+		t.Fatalf("only the quality reviewer has a recheck to do: %+v", r.Reviews)
+	}
+	if _, err := s.report(tk.ID, agentReport{Role: roleReviewer, Verb: "recheck", Args: []string{"F1", "holds"}}); err == nil {
+		t.Fatal("the lead rechecked another reviewer's finding")
+	}
+	say(t, s, tk.ID, "reviewer:quality", "recheck", "F1", "holds", "ok")
+	say(t, s, tk.ID, "reviewer:quality", "ready")
+	if got, _ := s.board.Get(tk.ID); phase() != "done" || got.Stage != "review" {
+		t.Fatalf("every finding holding, the round is at %s in %s", phase(), got.Stage)
+	}
+}
+
+// TestACatchUpKeepsTheReadersWalkthrough: a check of what the trunk brought in
+// has the walkthrough the reader asked for brought up to date; without one,
+// the round goes straight to the reader.
+func TestACatchUpKeepsTheReadersWalkthrough(t *testing.T) {
+	s := boardServer(t)
+	for _, had := range []bool{true, false} {
+		tk, _ := s.board.Add(store.Ticket{Title: "Services"})
+		tk, _ = s.board.Update(tk.ID, func(x *store.Ticket) error {
+			x.Stage, x.Worktree, x.Branch = "build", t.TempDir(), "services"
+			x.Sessions = map[string]string{roleReviewer: reviewerID}
+			x.Rounds = []store.Round{{Phase: "done"}, {Kind: "main", Phase: "review", Session: reviewerID}}
+			if had {
+				x.GuideRound = 1
+			}
+			return nil
+		})
+		s.board.SaveDoc(tk.ID, "guide", `{"steps":[]}`)
+		say(t, s, tk.ID, roleReviewer, "ready")
+		got, _ := s.board.Get(tk.ID)
+		if want := map[bool]string{true: "guide", false: "done"}[had]; lastRound(got).Phase != want {
+			t.Fatalf("caught up, with a walkthrough %v: the round is at %s", had, lastRound(got).Phase)
+		}
+	}
+}
+
+// TestAFixFailingTwiceIsTheReaders: a finding whose fix fails its recheck a
+// second time ends the round; the ticket comes to the reader to decide.
+func TestAFixFailingTwiceIsTheReaders(t *testing.T) {
+	s := boardServer(t)
+	tk, _ := s.board.Add(store.Ticket{Title: "Services"})
+	tk, _ = s.board.Update(tk.ID, func(x *store.Ticket) error {
+		x.Stage, x.Worktree, x.Branch = "build", t.TempDir(), "services"
+		x.Sessions = map[string]string{roleBuilder: builderID, roleReviewer: reviewerID}
+		x.Rounds = []store.Round{{Phase: "review", Session: reviewerID, Reviews: []store.Review{{Focus: "correctness", Session: reviewerID}}}}
+		return nil
+	})
+	say(t, s, tk.ID, roleReviewer, "finding", "the lock is taken twice")
+	say(t, s, tk.ID, roleReviewer, "ready")
+	for try := 1; try <= 2; try++ {
+		say(t, s, tk.ID, roleBuilder, "verdict", "F1", "fixed", "take it once")
+		say(t, s, tk.ID, roleBuilder, "ready")
+		say(t, s, tk.ID, roleReviewer, "recheck", "F1", "fails", "still taken twice on retry")
+		say(t, s, tk.ID, roleReviewer, "ready")
+		got, _ := s.board.Get(tk.ID)
+		if try == 1 && (got.Stage != "build" || lastRound(got).Phase != "fix") {
+			t.Fatalf("one failed recheck goes back to the builder: %+v", lastRound(got))
+		}
+		if try == 2 && (got.Stage != "review" || lastRound(got).Phase != "done" || !strings.Contains(got.Problem, "F1")) {
+			t.Fatalf("two failed rechecks of one finding: %+v", got)
+		}
+	}
+	if !strings.Contains(fixPrompt(store.Round{}, false), "dv ticket ask") || !strings.Contains(fixPrompt(store.Round{}, true), "AskUserQuestion") {
+		t.Error("the builder isn't told to ask about a finding that is the plan's")
+	}
+}
+
+// TestRiskSetsTheReviewAndLowRiskMergesWhereAllowed: a high-risk ticket's
+// rounds add a risk reviewer; a low-risk one merges on its own once its
+// review is clean, but only where the repository allows it.
+func TestRiskSetsTheReviewAndLowRiskMergesWhereAllowed(t *testing.T) {
+	s := boardServer(t)
+	tk, _ := s.board.Add(store.Ticket{Title: "Migrate"})
+	tk, _ = s.board.Update(tk.ID, func(x *store.Ticket) error {
+		x.Stage, x.Worktree, x.Branch = "plan", t.TempDir(), "migrate"
+		x.Sessions = map[string]string{rolePlanner: plannerID}
+		return nil
+	})
+	if _, err := s.report(tk.ID, agentReport{Role: rolePlanner, Verb: "risk", Args: []string{"high"}}); err == nil {
+		t.Fatal("a risk with no reason")
+	}
+	say(t, s, tk.ID, rolePlanner, "risk", "high", "edits a migration")
+	tk, _ = s.board.Update(tk.ID, func(x *store.Ticket) error { x.Stage = "build"; return nil })
+	if tk.Risk != "high" || tk.RiskWhy != "edits a migration" {
+		t.Fatalf("risk: %q %q", tk.Risk, tk.RiskWhy)
+	}
+	tk, _ = s.startRound(tk, "") // the reviewers don't start, with no claude here
+	if got, _ := s.board.Get(tk.ID); !slices.ContainsFunc(lastRound(got).Reviews, func(v store.Review) bool { return v.Focus == riskFocus }) {
+		t.Fatalf("a high-risk round's reviewers: %+v", lastRound(got).Reviews)
+	}
+
+	r := newTrunkRepo(t)
+	fakeGH(t)
+	low := r.ticketOn("tidy", "build", "tidy.txt", "tidier\n")
+	guide := `{"steps":[{"part":"internals","title":"x","file":"tidy.txt","start":1,"end":1,"say":"x"}]}`
+	settle := func() store.Ticket {
+		t.Helper()
+		got, _ := r.s.board.Update(low.ID, func(x *store.Ticket) error {
+			x.Risk, x.Stage, x.Merging = "low", "build", false
+			x.Rounds = []store.Round{{Phase: "guide", Reviews: []store.Review{{Focus: "correctness"}}}}
+			return nil
+		})
+		if _, err := r.s.saveGuide(got, guide); err != nil {
+			t.Fatal(err)
+		}
+		got, _ = r.s.board.Get(low.ID)
+		return got
+	}
+	if got := settle(); got.Merging {
+		t.Fatal("a low-risk ticket merged where the repository doesn't allow it")
+	}
+	r.s.prefs.Set(autoMergeLowPref, json.RawMessage("true"), nil)
+	if got := settle(); !got.Merging || got.Stage != "review" || got.PR != 7 {
+		t.Fatalf("a low-risk ticket with a clean review where it is allowed: %+v", got)
+	}
+}
+
+// TestFailedCIOnAnApprovedBranchGoesToItsBuilder: the builder fixes it, twice
+// at most; a clean review of the fix lets the approval stand.
+func TestFailedCIOnAnApprovedBranchGoesToItsBuilder(t *testing.T) {
+	r := newTrunkRepo(t)
+	fakeGH(t, `{"number":7,"state":"OPEN","statusCheckRollup":[{"status":"COMPLETED","conclusion":"FAILURE"}]}`)
+	s := r.s
+	tk := r.ticketOn("feature", "review", "feature.txt", "new\n")
+	approved := func() {
+		s.board.Update(tk.ID, func(x *store.Ticket) error { x.Stage, x.Merging, x.PR = "review", true, 7; return nil })
+	}
+	approved()
+
+	// Telling the absent builder fails here; the ticket moves all the same.
+	s.followPRs()
+	got, _ := s.board.Get(tk.ID)
+	if got.Stage != "build" || got.Merging || !got.FixingCI || got.CIFixes != 1 {
+		t.Fatalf("CI failed on an approved branch: %+v", got)
+	}
+
+	// The fix reviewed with nothing found: the approval stands.
+	s.board.Update(tk.ID, func(x *store.Ticket) error {
+		x.Rounds = []store.Round{{Phase: "guide", Reviews: []store.Review{{Focus: "correctness"}}}}
+		return nil
+	})
+	got, _ = s.board.Get(tk.ID)
+	if _, err := s.saveGuide(got, `{"steps":[{"part":"internals","title":"x","file":"feature.txt","start":1,"end":1,"say":"x"}]}`); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ = s.board.Get(tk.ID); !got.Merging || got.FixingCI {
+		t.Fatalf("a clean review of the CI fix: %+v", got)
+	}
+
+	// The second failure goes to the builder too; the third is the reader's.
+	s.followPRs()
+	approved()
+	s.followPRs()
+	if got, _ = s.board.Get(tk.ID); got.Stage != "review" || got.Merging || got.Problem == "" || got.CIFixes != 2 {
+		t.Fatalf("CI failing again after two fixes: %+v", got)
+	}
+}
+
 func TestReviewRoundGoesBackAndForthUntilEveryFindingHolds(t *testing.T) {
 	s := boardServer(t)
 	tk, _ := s.board.Add(store.Ticket{Title: "Pin the exit code"})
@@ -107,11 +370,13 @@ func TestReviewRoundGoesBackAndForthUntilEveryFindingHolds(t *testing.T) {
 	say(t, s, tk.ID, roleReviewer, "recheck", "F1", "holds", "ok")
 	say(t, s, tk.ID, roleReviewer, "ready")
 	got, _ := s.board.Get(tk.ID)
-	if got.Stage != "build" || round().Phase != "guide" {
-		t.Fatalf("a round with every finding holding didn't ask for the reader's guide: %s %+v", got.Stage, round())
+	if got.Stage != "review" || round().Phase != "done" || got.GuideRound != 0 {
+		t.Fatalf("a round with every finding holding didn't go to the reader, without a walkthrough: %s %+v", got.Stage, round())
 	}
 }
 
+// TestReviewerGuideCoversTheBranchBeforeTheReaderHasIt: a walkthrough is
+// written only when the reader asks, and must cover the whole branch.
 func TestReviewerGuideCoversTheBranchBeforeTheReaderHasIt(t *testing.T) {
 	s := boardServer(t)
 	git := func(args ...string) {
@@ -133,9 +398,9 @@ func TestReviewerGuideCoversTheBranchBeforeTheReaderHasIt(t *testing.T) {
 
 	tk, _ := s.board.Add(store.Ticket{Title: "A"})
 	s.board.Update(tk.ID, func(x *store.Ticket) error {
-		x.Stage, x.Worktree, x.Branch = "build", s.repo.Root, "feat"
+		x.Stage, x.Worktree, x.Branch = "review", s.repo.Root, "feat"
 		x.Sessions = map[string]string{roleReviewer: reviewerID}
-		x.Rounds = []store.Round{{Phase: "guide", Session: reviewerID}}
+		x.Rounds = []store.Round{{Phase: "done", Session: reviewerID}}
 		return nil
 	})
 	guide := func(body string) error {
@@ -145,6 +410,10 @@ func TestReviewerGuideCoversTheBranchBeforeTheReaderHasIt(t *testing.T) {
 	user := `{"part":"users","title":"A is exported","file":"a.go","start":3,"say":"Callers can now call A."}`
 	caller := `{"part":"internals","title":"Its caller","file":"caller.go","start":1,"say":"Still builds.","context":true}`
 	test := `{"part":"tests","title":"No test yet","file":"a_test.go","start":1,"say":"Empty.","proves":"nothing","misses":"A"}`
+	if err := guide(`{"steps":[` + user + `,` + caller + `,` + test + `]}`); err == nil {
+		t.Fatal("a walkthrough the reader didn't ask for was saved")
+	}
+	s.board.Update(tk.ID, func(x *store.Ticket) error { x.GuideAsked = true; return nil })
 	if err := guide(`{"steps":[` + user + `,` + caller + `]}`); err == nil || !strings.Contains(err.Error(), "a_test.go") {
 		t.Fatalf("a walkthrough leaving out a changed file: %v", err)
 	}
@@ -158,7 +427,7 @@ func TestReviewerGuideCoversTheBranchBeforeTheReaderHasIt(t *testing.T) {
 		t.Fatal(err)
 	}
 	got, _ := s.board.Get(tk.ID)
-	if got.Stage != "review" || got.GuideRound != 1 || got.Rounds[0].Phase != "done" {
+	if got.Stage != "review" || got.GuideRound != 1 || got.GuideAsked || got.Rounds[0].Phase != "done" {
 		t.Fatalf("after the guide: %+v", got)
 	}
 }
@@ -796,12 +1065,17 @@ type trunkRepo struct {
 	cloned bool
 }
 
-// fakeGH puts a gh first on the PATH that opens pull request 7 and refuses
-// anything else. Shell builtins only: onlyGit's PATH has git alone.
-func fakeGH(t *testing.T) {
+// fakeGH puts a gh first on the PATH that opens pull request 7, shows it as
+// view (JSON, as `gh pr view` prints it) and refuses anything else. Shell
+// builtins only: onlyGit's PATH has git alone.
+func fakeGH(t *testing.T, view ...string) {
 	t.Helper()
 	dir := t.TempDir()
-	script := "#!/bin/sh\ncase \"$1 $2\" in\n\"pr create\") while read -r _; do :; done; echo https://github.com/o/r/pull/7 ;;\n*) echo \"unexpected gh $*\" >&2; exit 1 ;;\nesac\n"
+	shown := `{"number":7,"state":"OPEN"}`
+	if len(view) > 0 {
+		shown = view[0]
+	}
+	script := "#!/bin/sh\ncase \"$1 $2\" in\n\"pr create\") while read -r _; do :; done; echo https://github.com/o/r/pull/7 ;;\n\"pr view\") echo '" + shown + "' ;;\n*) echo \"unexpected gh $*\" >&2; exit 1 ;;\nesac\n"
 	if err := os.WriteFile(filepath.Join(dir, "gh"), []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -954,7 +1228,7 @@ func TestEachStageStartsOnTheLatestTrunk(t *testing.T) {
 	}
 	r.land("migrations/007.sql", "create table a;\n", "Add migration 007")
 	got, news := s.startNews(planned, rolePlanner)
-	if !strings.Contains(news, "Add migration 007") || !strings.Contains(news, "dv ticket ask") {
+	if !strings.Contains(news, "Add migration 007") || !strings.Contains(news, "raise it") {
 		t.Fatalf("the planner is told %q", news)
 	}
 	if _, err := os.Stat(filepath.Join(planned.Worktree, "migrations", "007.sql")); err != nil {
@@ -1083,7 +1357,7 @@ func TestAPlanIsWrittenInSlicesTheBuilderCommitsOneByOne(t *testing.T) {
 	tk := store.Ticket{ID: "CAS-1", Title: "Services", Branch: "cas-1"}
 	for _, scoped := range []bool{false, true} {
 		p := planPrompt(tk, "origin/main", "", "the ticket", "", scoped)
-		for _, want := range []string{"## Decided once", "## Slices", "Works after this", "<details><summary>More detail</summary>", "<details><summary>For the builder</summary>", "Finish a thread before starting the next", "read on its own"} {
+		for _, want := range []string{"## Components", "## How they fit", "## Decisions", "## Slices", "<details><summary>For the builder</summary>", "Finish a thread before starting the next", "read on its own", "one line saying what it will do is the whole plan"} {
 			if !strings.Contains(p, want) {
 				t.Errorf("the plan prompt (scoped %v) lacks %q", scoped, want)
 			}
@@ -1095,11 +1369,26 @@ func TestAPlanIsWrittenInSlicesTheBuilderCommitsOneByOne(t *testing.T) {
 	if p := planPrompt(tk, "origin/main", "", "t", "", true); !strings.Contains(p, "dv ticket ask") || strings.Contains(p, "Ask the reader about them with AskUserQuestion") {
 		t.Error("a scoped ticket's undecided product choices should go to its scoper")
 	}
-	if p := planReviewPrompt(tk, "origin/main", "", "t", "the plan"); !strings.Contains(p, "The slices can be built in their order") || !strings.Contains(p, "written as the reader needs it") {
-		t.Error("the plan reviewer doesn't check the slices' order and writing")
+	if p := planReviewPrompt(tk, "origin/main", "", "t", "the plan"); !strings.Contains(p, "Where the plan has slices, they are right") || !strings.Contains(p, "propose it whole") || !strings.Contains(p, "written as the reader needs it") || strings.Contains(p, "no simpler design meets") {
+		t.Error("the plan reviewer doesn't check the slices, propose another slicing, prefer the right design and check the writing")
 	}
 	if p := buildPrompt(tk, "origin/main"); !strings.Contains(p, "one commit per slice") {
 		t.Error("the builder isn't told to commit slice by slice")
+	}
+	// The scoper's ticket: what the reader confirms, and folded what the planner needs.
+	if p := scopePrompt(tk, "origin/main", ""); !strings.Contains(p, "## What changes") || !strings.Contains(p, "<details><summary>For the planner</summary>") || !strings.Contains(p, "### Decided with the reader") || strings.Contains(p, "150-400 words") {
+		t.Error("the scoper isn't asked for the short ticket with the planner's part folded")
+	}
+	if p := planReviewPrompt(tk, "origin/main", "", "t", "the plan"); !strings.Contains(p, "No edge case is missed") || !strings.Contains(p, "ready for production") {
+		t.Error("the plan reviewer doesn't check edge cases and readiness for production")
+	}
+	if p := reviewPrompt(store.Ticket{ID: "CAS-1", Branch: "cas-1", Sliced: true}, "origin/main", "correctness", nil, true); !strings.Contains(p, "falls between two slices") {
+		t.Error("the whole-branch review of a sliced ticket doesn't look between the slices")
+	}
+	// A slice's reviewers judge it against its slice, not the whole plan.
+	slice := store.Ticket{ID: "CAS-2", Title: "Deploy", Branch: "cas-2", Parent: "CAS-1", Slice: 1}
+	if p := reviewPrompt(slice, "cas-1", "correctness", nil, true); !strings.Contains(p, "review it against its slice") {
+		t.Error("a slice's reviewer isn't told it is a slice")
 	}
 }
 
@@ -1124,6 +1413,34 @@ func TestNoChecksJustAfterAPushIsNotNoCI(t *testing.T) {
 		if got := checksDue(store.Ticket{Worktree: c.wt, PushedAt: c.at}); got != c.want {
 			t.Errorf("pushed %v ago, workflows %v: due %v", time.Since(c.at).Round(time.Second), c.wt == withCI, got)
 		}
+	}
+}
+
+// TestApprovingNeverMergesWhatTheReaderHasntSeen: a builder that commits
+// after the ticket reached the reader, without handing it on, has that
+// reviewed when the reader approves; work not committed can't be approved.
+func TestApprovingNeverMergesWhatTheReaderHasntSeen(t *testing.T) {
+	r := newTrunkRepo(t)
+	s := r.s
+	tk := r.ticketOn("feature", "build", "feature.txt", "new\n")
+	s.moveTicket(tk.ID, "review", "")
+	tk, _ = s.board.Get(tk.ID)
+	handed := tk.HandedAt
+	if handed == "" {
+		t.Fatal("reaching the reader didn't record the branch's commit")
+	}
+
+	r.write(filepath.Join(tk.Worktree, "feature.txt"), "half done\n")
+	if _, err := s.moveTicket(tk.ID, "merged", ""); err == nil || !strings.Contains(err.Error(), "hasn't committed") {
+		t.Fatalf("approved over uncommitted work: %v", err)
+	}
+	r.git(tk.Worktree, "commit", "-q", "-am", "changed in conversation")
+
+	// The reviewer doesn't start, with no claude here.
+	s.moveTicket(tk.ID, "merged", "")
+	got, _ := s.board.Get(tk.ID)
+	if got.Stage != "build" || got.Merging || len(got.Rounds) != 1 || got.ReviewedAt != handed {
+		t.Fatalf("approved over commits the reader hadn't seen: %+v", got)
 	}
 }
 

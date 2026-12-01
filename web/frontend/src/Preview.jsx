@@ -7,6 +7,7 @@ import { drawDiagrams } from "./diagrams.js";
 import { drawMath } from "./math.js";
 import { ensureLanguage } from "./highlight.js";
 import { blockAt, isMarkdown, renderMarkdown } from "./markdown.js";
+import { redline } from "./docdiff.js";
 import { usePathsVersion } from "./links.js";
 import { AttachButton, Composer, ThreadList } from "./Threads.jsx";
 import { cx, excerptOf, searchSeed } from "./util.js";
@@ -25,12 +26,18 @@ export const asMedia = (entry) => !!entry?.media && entry.media !== SVG;
 // MarkdownPreview shows a Markdown file's lines rendered. Images and links
 // written relative to the file resolve inside the repository; a link to
 // another file there opens it in dv. scope is where images are read from, the
-// working tree when not given.
-export function MarkdownPreview({ lines, path, side = "new", scope, onOpenFile }) {
+// working tree when not given. Given was, an earlier text's lines, it is
+// these with what changed since marked (see redline).
+export function MarkdownPreview({ lines, was, path, side = "new", scope, onOpenFile }) {
   const [loaded, setLoaded] = useState(0);
   const image = useCallback((p) => api.mediaURL(p, scope), [scope]);
   const paths = usePathsVersion();
-  const { html, waiting } = useMemo(() => renderMarkdown(lines.join("\n"), path, image), [lines, path, image, loaded, paths]);
+  const { html, waiting } = useMemo(() => {
+    const now = renderMarkdown(lines.join("\n"), path, image);
+    if (!was) return now;
+    const then = renderMarkdown(was.join("\n"), path, image);
+    return { html: redline(then.html, now.html).html, waiting: [...new Set([...now.waiting, ...then.waiting])] };
+  }, [lines, was, path, image, loaded, paths]);
   useEffect(() => {
     for (const lang of waiting) ensureLanguage(lang, () => setLoaded((n) => n + 1));
   }, [waiting]);

@@ -4729,7 +4729,8 @@ function SessionID({ id }) {
 // the reader; elsewhere, the other folders' activity; repoRoot, the main
 // checkout, which tells this repository's worktrees from other folders.
 const ROLE_TITLE = { scope: "Scoper", planner: "Planner", "plan-reviewer": "Plan reviewer", builder: "Builder", reviewer: "Reviewer" };
-const roleTitle = (b) => (b.round ? `${ROLE_TITLE[b.role]}, round ${b.round}` : ROLE_TITLE[b.role] || b.role);
+const roleTitle = (b) =>
+  b.round ? `${ROLE_TITLE[b.role]}${b.focus && b.focus !== "main" ? ` (${b.focus})` : ""}, round ${b.round}` : ROLE_TITLE[b.role] || b.role;
 
 export function SessionList({
   sessions,

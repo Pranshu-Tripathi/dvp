@@ -27,6 +27,9 @@ var Stages = []string{"inbox", "scope", "plan", "build", "review", "merged"}
 // TicketPriorities are the ones a ticket can have, "" being normal.
 var TicketPriorities = []string{"urgent", "high", "", "low"}
 
+// TicketRisks are the risks a ticket can have, "" being normal.
+var TicketRisks = []string{"high", "", "low"}
+
 // Ticket is one piece of work on a repository's board. What its agents write -
 // the full ticket and the plan - are Markdown files in its folder, not fields.
 type Ticket struct {
@@ -79,6 +82,20 @@ type Ticket struct {
 	PushedAt time.Time `json:"pushedAt,omitzero"`
 	// Merging is the reader's approval: dv merges once CI passes.
 	Merging bool `json:"merging,omitempty"`
+	// Sliced is a ticket built as its plan's slices, a ticket each, merged
+	// into its branch one by one; it opens its pull request after the last.
+	// Slice is a slice ticket's number in its parent's plan, from 1.
+	Sliced bool `json:"sliced,omitempty"`
+	Slice  int  `json:"slice,omitempty"`
+	// Risk is how much review the change gets: "low", "" for normal, or
+	// "high"; RiskWhy is the planner's reason, or the reader's.
+	Risk    string `json:"risk,omitempty"`
+	RiskWhy string `json:"riskWhy,omitempty"`
+	// FixingCI is an approved ticket's builder fixing CI that failed; the
+	// approval stands if the review of the fix finds nothing. CIFixes counts
+	// the attempts since the reader approved.
+	FixingCI bool `json:"fixingCI,omitempty"`
+	CIFixes  int  `json:"ciFixes,omitempty"`
 	// Nothing is an agent finding the ticket needs no change, for the reader
 	// to close it on or not; kept once closed, as why it merged without one.
 	Nothing *Nothing `json:"nothing,omitempty"`
@@ -108,6 +125,9 @@ type Ticket struct {
 	// GuideRound is the round whose reviewer wrote the "guide" document, the
 	// reader's way through the branch; one from an earlier round is stale.
 	GuideRound int `json:"guideRound,omitempty"`
+	// GuideAsked is the reader's request for a walkthrough, which a round
+	// otherwise settles without, until the reviewer saves one.
+	GuideAsked bool `json:"guideAsked,omitempty"`
 	// Suggestions are follow-ups an agent offers, for the reader to file or
 	// dismiss.
 	Suggestions []Suggestion `json:"suggestions,omitempty"`
@@ -145,10 +165,13 @@ type Round struct {
 	Kind      string    `json:"kind,omitempty"`
 	Templates []string  `json:"templates"`
 	Model     string    `json:"model,omitempty"`
-	Session   string    `json:"session,omitempty"` // the reviewer's, fresh each round
-	Findings  []Finding `json:"findings"`
+	Session   string    `json:"session,omitempty"` // the lead reviewer's, fresh each round; it writes the guide
+	// Reviews are the round's reviewers, one per focus, working side by side;
+	// the first is the lead. A round from before had one, for every focus.
+	Reviews  []Review  `json:"reviews,omitempty"`
+	Findings []Finding `json:"findings"`
 	// Phase is who the round waits on: review, fix, recheck, guide (the
-	// reviewer writing the reader's guide), done.
+	// reviewer bringing the reader's guide up to date after a catch-up), done.
 	Phase string    `json:"phase"`
 	At    time.Time `json:"at"`
 }
@@ -210,13 +233,23 @@ type Suggestion struct {
 	At      time.Time `json:"at"`
 }
 
+// Review is one reviewer of a round, on one focus. Done is it having finished
+// the round's current phase: its review, or its recheck.
+type Review struct {
+	Focus   string `json:"focus"`
+	Session string `json:"session,omitempty"`
+	Done    bool   `json:"done,omitempty"`
+}
+
 type Finding struct {
 	ID      string `json:"id"`
+	By      string `json:"by,omitempty"` // the focus of the reviewer that raised it
 	Text    string `json:"text"`
 	Verdict string `json:"verdict,omitempty"` // fixed | rejected
 	Reason  string `json:"reason,omitempty"`
 	Recheck string `json:"recheck,omitempty"` // holds | fails
 	Note    string `json:"note,omitempty"`    // the reviewer's word on its recheck
+	Fails   int    `json:"fails,omitempty"`   // the rechecks it has failed
 }
 
 type boardDoc struct {
@@ -601,6 +634,8 @@ func (b *Board) check(t *Ticket) error {
 		return TicketError(fmt.Sprintf("stage %q is not one of %s", t.Started, strings.Join(Stages, ", ")))
 	case !slices.Contains(TicketPriorities, t.Priority):
 		return TicketError(fmt.Sprintf("priority %q is not one of urgent, high, low, or none for normal", t.Priority))
+	case !slices.Contains(TicketRisks, t.Risk):
+		return TicketError(fmt.Sprintf("risk %q is not one of high, low, or none for normal", t.Risk))
 	}
 	for _, a := range t.After {
 		if a == t.ID {

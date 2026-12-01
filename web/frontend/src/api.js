@@ -260,12 +260,16 @@ export const api = {
     req(`/api/board/${encodeURIComponent(id)}/comments/${encodeURIComponent(cid)}`, { method: "POST", body: JSON.stringify(turn) }),
   // suggestion files a follow-up an agent suggested, to the Inbox, or dismisses it.
   suggestion: (id, sid, file) => req(`/api/board/${encodeURIComponent(id)}/suggestions/${encodeURIComponent(sid)}`, { method: "POST", body: JSON.stringify({ file }) }),
+  // slicePlan approves a ticket's plan to be built slice by slice, a ticket each.
+  slicePlan: (id) => req(`/api/board/${encodeURIComponent(id)}/slices`, { method: "POST", body: "{}" }),
   // nothing closes a ticket an agent found needs no change, or tells it note.
   nothing: (id, close, note = "") => req(`/api/board/${encodeURIComponent(id)}/nothing`, { method: "POST", body: JSON.stringify({ close, note }) }),
   editSuggestion:(id, sid, title, request) =>
     req(`/api/board/${encodeURIComponent(id)}/suggestions/${encodeURIComponent(sid)}`, { method: "PATCH", body: JSON.stringify({ title, request }) }),
   // publishTicket pushes the ticket's branch and opens its pull request.
   publishTicket: (id) => req(`/api/board/${encodeURIComponent(id)}/publish`, { method: "POST", body: "{}" }),
+  // askGuide has the lead reviewer of a settled round write a walkthrough of the branch.
+  askGuide: (id) => req(`/api/board/${encodeURIComponent(id)}/guide`, { method: "POST", body: "{}" }),
   // codeComments: [{ file, start, end, side, quote, text }], to the builder.
   codeComments: (id, comments) => req(`/api/board/${encodeURIComponent(id)}/code-comments`, { method: "POST", body: JSON.stringify({ comments }) }),
   reviewPlan: (id) => req(`/api/board/${encodeURIComponent(id)}/plan-review`, { method: "POST", body: "{}" }),

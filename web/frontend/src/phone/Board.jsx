@@ -5,7 +5,7 @@ import { useCallback, useMemo, useState } from "react";
 import { api } from "../api.js";
 import { cx } from "../util.js";
 import {
-  allLabels, byPriority, canView, cardState, createTicket, Doc, firstView, Foot, isQuiet, PriorityMark, LABEL, LabelEditor, Labels, needsYou, NewTicket, NothingNote, PRBadge, StageAge, Related, SendBack, STAGE_VIEW, stageAgent, startEarly, stageAgents, STAGES, StateGlyph, Steps, Suggested, useBoard, useTicket,
+  allLabels, byPriority, canView, cardState, countSlices, createTicket, Doc, firstView, Foot, isQuiet, PriorityMark, LABEL, LabelEditor, Labels, needsYou, NewTicket, NothingNote, PRBadge, StageAge, Related, SendBack, STAGE_VIEW, stageAgent, startEarly, stageAgents, STAGES, StateGlyph, Steps, Suggested, useBoard, useTicket,
 } from "../Board.jsx";
 import { useBack } from "./back.js";
 import { Icon } from "./icons.jsx";
@@ -223,7 +223,7 @@ function TicketScreen({ id, summary, byId, known, drives, models, onBack, onOpen
           <Doc t={t} remote={data.remote} docs={data.docs} versions={data.versions} mockups={data.mockups} parent={data.parent} tab={STAGE_VIEW[shown][0]} models={models} drives={drives} act={act} onSession={onOpenSession} onOpenFile={onOpenFile} changes={data.changes} />
         </div>
       </div>
-      <Foot t={t} remote={data.remote} drives={drives} models={models} onMove={onMove} act={act} />
+      <Foot t={t} remote={data.remote} drives={drives} models={models} onMove={onMove} act={act} slices={countSlices(data.docs?.plan)} />
     </>
   );
 }

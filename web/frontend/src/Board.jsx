@@ -33,8 +33,8 @@ const STARTS = [
   ["plan", "Plan", "Skips scoping: the description is the ticket, and a planner starts from it."],
   ["build", "Build", "Skips scoping and planning: the description is the plan, and a builder starts from it."],
 ];
-const TEMPLATES = { correctness: "Correctness", quality: "Code quality", tests: "Test value" };
-const PHASE = { review: "reviewing", fix: "fixing", recheck: "rechecking", guide: "writing your review guide", done: "done" };
+const TEMPLATES = { correctness: "Correctness", quality: "Code quality", tests: "Test value", risk: "Risk", main: "Trunk" };
+const PHASE = { review: "reviewing", fix: "fixing", recheck: "rechecking", guide: "updating your walkthrough", done: "done" };
 const POLL_MS = 2500;
 const NO_BOARD = { tickets: [], drives: true, templates: [] };
 
@@ -78,13 +78,18 @@ export function cardState(t, byId) {
     const kids = (t.children || []).map((id) => byId[id]).filter(Boolean);
     return { kind: "split", text: `${kids.filter((k) => k.stage === "merged").length} of ${kids.length} merged`, kids };
   }
+  // Built slice by slice: how far, until its own builder brings them together.
+  if (t.sliced && t.stage === "build" && !t.sessions?.builder) {
+    const kids = (t.children || []).map((id) => byId[id]).filter((k) => k?.slice);
+    return { kind: "split", text: `${kids.filter((k) => k.stage === "merged").length} of ${kids.length} slices in`, kids };
+  }
   // What it handed over waits on the reader again once it stops: a question
   // answered leaves it as it was, and a change hands it over anew.
   if (t.ready && t.working) return { kind: "working", text: "Working on your message" };
   if (t.ready) return { kind: "needs", text: t.stage === "scope" ? "Ticket ready to approve" : "Plan ready to approve" };
   if (t.blocked?.length) return { kind: "blocked", text: `Waits for ${t.blocked.join(", ")}` };
   if (t.stage === "inbox") return null;
-  if (t.stage === "review") return t.merging ? { kind: "ci", text: "Merges when CI passes" } : { kind: "needs", text: "Ready for your review" };
+  if (t.stage === "review") return t.merging ? { kind: "ci", text: t.risk === "low" ? "Low risk · merges when CI passes" : "Merges when CI passes" } : { kind: "needs", text: "Ready for your review" };
   if (t.stage === "plan" && t.question) return { kind: t.working ? "working" : "idle", text: "The planner has the builder's question" };
   if (t.scopeQuestion) return { kind: "idle", text: t.stage === "plan" ? `${t.parent}'s scoper has the planner's question` : "The scoper has the planner's question" };
   if (reviewing(t)) {
@@ -337,6 +342,31 @@ function PriorityPick({ t, act }) {
   );
 }
 
+// RISKS are how much review a change gets, "" being normal.
+const RISKS = [
+  ["high", "High risk", "Every review round adds a reviewer for what can't be undone: migrations, public interfaces, security"],
+  ["", "Normal risk", "The usual review, then yours"],
+  ["low", "Low risk", "Where the board allows it, merges on its own once its review is clean and CI passes"],
+];
+
+// RiskPick is the change's risk, the planner's until the reader picks one;
+// its reason shows on hover.
+function RiskPick({ t, act }) {
+  const r = t.risk || "";
+  const [, label] = RISKS.find(([k]) => k === r);
+  return (
+    <Picker
+      button={cx("mini", "board-risk-pick", r)}
+      label={r || t.riskWhy ? label : "Risk"}
+      title={t.riskWhy ? `${label}: ${t.riskWhy}` : "How much review it gets; the planner proposes one"}
+      choices={RISKS.map(([id, l, note]) => ({ id, label: l, description: note }))}
+      value={r}
+      down
+      onPick={(risk) => act(api.patchTicket(t.id, { risk }))}
+    />
+  );
+}
+
 const MINUTE = 60_000;
 
 // spanOf is the time since iso, as a card has room for (3h) or in words (3 hours).
@@ -392,6 +422,12 @@ function Card({ t, byId, models, act, onOpen, onMove, dragging, onDrag }) {
           {t.id}
         </span>
         <PriorityMark p={t.priority} />
+        {t.slice > 0 && <span className="board-risk">slice {t.slice}</span>}
+        {t.risk && (
+          <span className={cx("board-risk", t.risk)} title={t.riskWhy || undefined}>
+            {t.risk === "high" ? "High risk" : "Low risk"}
+          </span>
+        )}
         {t.images?.length > 0 && (
           <span className="board-imgs" title={`${t.images.length} image${t.images.length === 1 ? "" : "s"}`}>
             <svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
@@ -413,7 +449,11 @@ function Card({ t, byId, models, act, onOpen, onMove, dragging, onDrag }) {
           {s.kids && (
             <span className="board-bar">
               {s.kids.map((k) => (
-                <i key={k.id} className={k.stage === "merged" ? "fin" : INDEX[k.stage] > INDEX.plan ? "mid" : ""} title={`${k.id} · ${LABEL[k.stage]}`} />
+                <i
+                  key={k.id}
+                  className={k.stage === "merged" ? "fin" : (k.slice ? !k.blocked?.length : INDEX[k.stage] > INDEX.plan) ? "mid" : ""}
+                  title={`${k.id} · ${k.slice ? `slice ${k.slice}: ${k.title}` : LABEL[k.stage]}`}
+                />
               ))}
             </span>
           )}
@@ -485,6 +525,8 @@ export default function BoardView({ active, board, load, loadError, openId, onOp
   const [adding, setAdding] = useState(false); // or the stage the new ticket starts at
   const [onlyNeeds, setOnlyNeeds] = useState(false);
   const [archived, setArchived] = useState(false);
+  // The repository's, read by dv as a review settles.
+  const [autoLow, setAutoLow] = usePref("repo", "board:autoMergeLow", false);
   const [search, setSearch] = useState("");
   const [labelFilter, setLabelFilter] = useState([]);
   const [prioFilter, setPrioFilter] = useState([]);
@@ -565,6 +607,16 @@ export default function BoardView({ active, board, load, loadError, openId, onOp
         {!board.drives && <span className="board-note">The board's agents run in the dv of the repository's main checkout; open it there to move tickets.</span>}
         {(error || loadError) && <span className="board-error">{error || loadError}</span>}
         <span className="spacer" />
+        {board.drives && (
+          <button
+            className={cx("btn", autoLow && "on")}
+            aria-pressed={autoLow}
+            onClick={() => setAutoLow(!autoLow)}
+            title={autoLow ? "Low-risk tickets merge on their own once their review is clean and CI passes; you read them after. Click to have them wait for you." : "Low-risk tickets wait for your review like the rest. Click to let them merge on their own once their review is clean and CI passes."}
+          >
+            Low risk merges itself
+          </button>
+        )}
         <button className={cx("btn", archived && "on")} onClick={() => setArchived((o) => !o)} title="Show archived tickets too">
           Archived
         </button>
@@ -846,10 +898,15 @@ export function stageAgents(t, stage) {
     add("plan-reviewer", rounds[0]?.sid, rounds);
   } else if (["build", "review", "merged"].includes(stage)) {
     add("builder", s.builder);
+    // Each round's reviewers, one a focus, the lead first; newest round first.
     const rounds = (t.rounds || [])
-      .map((r, i) => ({ sid: r.session, label: r.kind === "main" ? "Catch-up" : `Round ${i + 1}` }))
+      .flatMap((r, i) => {
+        const name = r.kind === "main" ? "Catch-up" : `Round ${i + 1}`;
+        const rs = r.reviews?.length ? r.reviews : [{ session: r.session }];
+        return rs.map((v) => ({ sid: v.session, label: rs.length > 1 ? `${name} · ${TEMPLATES[v.focus] || v.focus}` : name, round: i }));
+      })
       .filter((r) => r.sid)
-      .reverse();
+      .sort((a, b) => b.round - a.round);
     add("reviewer", rounds[0]?.sid || s.reviewer, rounds);
   } else if (STAGE_VIEW[stage][1]) add(STAGE_VIEW[stage][1], s[STAGE_VIEW[stage][1]]);
   return list;
@@ -1083,6 +1140,7 @@ function TicketModal({ id, summary, byId, known, drives, models, session, onOpen
       </div>
       <div className="board-ticket-labels">
         {drives && <PriorityPick t={t} act={act} />}
+        {drives && !inbox && <RiskPick t={t} act={act} />}
         <LabelEditor labels={t.labels} known={known} onChange={(labels) => act(api.patchTicket(t.id, { labels }))} />
         <Related t={t} byId={byId} onOpen={onOpenTicket} onWaits={drives && !t.archived ? (after) => act(api.patchTicket(t.id, { after })) : undefined} />
       </div>
@@ -1177,7 +1235,7 @@ function TicketModal({ id, summary, byId, known, drives, models, session, onOpen
           </div>
         )}
       </div>
-      <Foot t={t} remote={data.remote} drives={drives} models={models} onMove={onMove} act={act} codePending={codePending} onSent={toBuilder} />
+      <Foot t={t} remote={data.remote} drives={drives} models={models} onMove={onMove} act={act} codePending={codePending} onSent={toBuilder} slices={countSlices(data.docs?.plan)} />
       </div>
     </Modal>
   );
@@ -1222,62 +1280,43 @@ function Markdown({ text, onOpenFile }) {
   return <MarkdownPreview lines={lines} path="ticket.md" onOpenFile={onOpenFile} />;
 }
 
-// lineDiff is how b's lines came from a's: rows of [kind, line], kind " " for
-// kept, "-" removed and "+" added, by their longest common run of lines.
-function lineDiff(a, b) {
-  const x = a.split("\n");
-  const y = b.split("\n");
-  const lcs = Array.from({ length: x.length + 1 }, () => new Uint16Array(y.length + 1));
-  for (let i = x.length - 1; i >= 0; i--) for (let j = y.length - 1; j >= 0; j--) lcs[i][j] = x[i] === y[j] ? lcs[i + 1][j + 1] + 1 : Math.max(lcs[i + 1][j], lcs[i][j + 1]);
-  const rows = [];
-  let i = 0;
-  let j = 0;
-  while (i < x.length || j < y.length) {
-    if (i < x.length && j < y.length && x[i] === y[j]) rows.push([" ", x[i++], j++]);
-    else if (i < x.length && (j === y.length || lcs[i + 1][j] >= lcs[i][j + 1])) rows.push(["-", x[i++]]);
-    else rows.push(["+", y[j++]]);
-  }
-  return rows;
-}
-
-const KEEP = 2; // kept lines shown round a change
-
-function Changes({ from, to }) {
-  const rows = useMemo(() => lineDiff(from, to), [from, to]);
-  const near = rows.map((_, i) => rows.slice(Math.max(0, i - KEEP), i + KEEP + 1).some((r) => r[0] !== " "));
-  const out = [];
-  for (let i = 0; i < rows.length; i++) {
-    if (near[i]) {
-      out.push(
-        <div key={i} className={cx("board-diff-line", rows[i][0] === "+" ? "add" : rows[i][0] === "-" ? "del" : "")}>
-          {rows[i][1] || " "}
-        </div>,
-      );
-      continue;
-    }
-    let n = 0;
-    while (i + n < rows.length && !near[i + n]) n++;
-    out.push(
-      <div key={i} className="board-diff-gap">
-        {n} unchanged line{n === 1 ? "" : "s"}
-      </div>,
-    );
-    i += n - 1;
-  }
-  return <div className="board-diff">{rows.some((r) => r[0] !== " ") ? out : <p className="board-muted">No change.</p>}</div>;
+// Changes is the text `to` rendered with what it changed from `from` marked.
+function Changes({ from, to, onOpenFile }) {
+  const was = useMemo(() => from.split("\n"), [from]);
+  const lines = useMemo(() => to.split("\n"), [to]);
+  return <MarkdownPreview lines={lines} was={was} path="ticket.md" onOpenFile={onOpenFile} />;
 }
 
 // Versioned is a ticket's document with the texts it had before: stepped
-// back through, each read whole or as what its revision changed. Only the
-// current text takes comments.
+// back through, each read whole or with what its revision changed marked.
+// Only the current text takes comments.
 function Versioned({ doc, text, versions: given, onOpenFile, children }) {
   const versions = given || [];
   const texts = [...versions.map((v) => v.text), text];
   const [at, setAt] = useState(null); // null is the current text
   const [changes, setChanges] = useState(false);
   const i = at === null || at >= texts.length - 1 ? texts.length - 1 : at;
-  if (!versions.length) return children(text);
   const current = i === texts.length - 1;
+  const showing = changes && i > 0;
+  const ref = useRef(null);
+  usePlanMarks(ref, doc === "plan" && (showing || !current));
+  const [count, setCount] = useState(0);
+  const [step, setStep] = useState(-1);
+  useEffect(() => {
+    setCount(ref.current?.querySelectorAll("[data-chg]").length || 0);
+    setStep(-1);
+  }, [showing, i, text]);
+  if (!versions.length) return children(text);
+
+  // Asked of the page each time: a grammar loading redraws the marks afresh.
+  const go = (by) => {
+    const marks = [...(ref.current?.querySelectorAll("[data-chg]") || [])];
+    if (!marks.length) return;
+    const n = (((step < 0 && by < 0 ? 0 : step + by) % marks.length) + marks.length) % marks.length;
+    for (const m of marks) m.classList.toggle("md-chg-at", m === marks[n]);
+    marks[n].scrollIntoView({ block: "center", behavior: "smooth" });
+    setStep(n);
+  };
   return (
     <>
       <div className="board-versions">
@@ -1292,12 +1331,33 @@ function Versioned({ doc, text, versions: given, onOpenFile, children }) {
           ›
         </button>
         {i > 0 && (
-          <button className={cx("btn", changes && "on")} onClick={() => setChanges((c) => !c)} title={`What this version changed from the one before`}>
+          <button className={cx("btn", changes && "on")} onClick={() => setChanges((c) => !c)} title={`Mark what version ${i + 1} changed from version ${i}`}>
             Changes
           </button>
         )}
+        {showing && (
+          <span className="board-versions-nav">
+            <span className="board-muted">{count ? `${step >= 0 ? `${step + 1} of ` : ""}${count} change${count === 1 ? "" : "s"}` : "No change"}</span>
+            {count > 0 && (
+              <>
+                <button className="btn" onClick={() => go(-1)} title="The change before">
+                  ↑
+                </button>
+                <button className="btn" onClick={() => go(1)} title="The next change">
+                  ↓
+                </button>
+              </>
+            )}
+          </span>
+        )}
       </div>
-      {changes && i > 0 ? <Changes from={texts[i - 1]} to={texts[i]} /> : current ? children(text) : <Markdown text={texts[i]} onOpenFile={onOpenFile} />}
+      {showing || !current ? (
+        <div ref={ref} className={cx("board-version", doc === "plan" && "plan-doc", showing && "doc-changes")}>
+          {showing ? <Changes from={texts[i - 1]} to={texts[i]} onOpenFile={onOpenFile} /> : <Markdown text={texts[i]} onOpenFile={onOpenFile} />}
+        </div>
+      ) : (
+        children(text)
+      )}
     </>
   );
 }
@@ -1688,7 +1748,11 @@ function CodeTab({ t, remote, docs, versions, changes, commits, models, drives, 
     <div className="board-doc">
       <Review t={t} models={models} drives={drives} act={act} onSession={onSession} />
       {remote && <PullRequest t={t} text={docs?.pr || ""} versions={versions?.pr} drives={drives} act={act} onOpenFile={onOpenFile} />}
-      {guide && <Guide t={t} guide={guide} step={step} onStep={setStep} onCode={onOpenCode && changes ? () => onOpenCode(changes, t.sessions?.builder, step, t.id) : undefined} />}
+      {guide ? (
+        <Guide t={t} guide={guide} step={step} onStep={setStep} onCode={onOpenCode && changes ? () => onOpenCode(changes, t.sessions?.builder, step, t.id) : undefined} />
+      ) : (
+        <AskGuide t={t} drives={drives} act={act} />
+      )}
       {guide && step != null && <GuideStep t={t} guide={guide} step={step} onStep={setStep} onOpenFile={onOpenFile} onReturn={() => setReturned((n) => n + 1)} />}
       <CodeChanges t={t} range={changes} commits={commits} focus={focus} returned={returned} drives={drives} act={act} onOpenFile={onOpenFile} onSymbol={onSymbol} onOpenCode={onOpenCode} />
     </div>
@@ -1923,6 +1987,28 @@ export function Guide({ t, guide, step, onStep, onCode }) {
           )}
         </div>
       )}
+    </section>
+  );
+}
+
+// AskGuide is a walkthrough to ask the reviewer for, in Guide's place, once
+// the agent review has settled: rounds settle without one.
+function AskGuide({ t, drives, act }) {
+  const round = t.rounds?.[t.rounds.length - 1];
+  if (!drives || t.archived || t.stage !== "review" || round?.phase !== "done" || !t.sessions?.reviewer) return null;
+  return (
+    <section className="guide folded">
+      <header className="guide-head">
+        <span className="guide-title">Walkthrough</span>
+        <span className="spacer" />
+        {t.guideAsked ? (
+          <span className="board-muted">The reviewer is writing it…</span>
+        ) : (
+          <button className="btn" onClick={() => act(api.askGuide(t.id))} title="The reviewer walks you through the change step by step: what users see, how it works, then the tests">
+            Write one
+          </button>
+        )}
+      </header>
     </section>
   );
 }
@@ -2989,24 +3075,39 @@ function Review({ t, models, drives, act, onSession }) {
               {r.model ? ` · ${menu.find((m) => m.id === r.model)?.label || modelName(r.model)}` : ""} · {PHASE[r.phase] || r.phase}
             </span>
             <span className="spacer" />
-            {r.session && onSession && (
-              <button className="btn" onClick={() => onSession(r.session)}>
-                Its reviewer
-              </button>
-            )}
+            {/* Its reviewers, one a focus, each marked once done with the phase at hand. */}
+            {onSession &&
+              (r.reviews?.length ? r.reviews : [{ focus: "", session: r.session }])
+                .filter((v) => v.session)
+                .map((v) => (
+                  <button
+                    key={v.session}
+                    className="btn"
+                    title={v.focus ? `The ${TEMPLATES[v.focus] || v.focus} reviewer${v.done && ["review", "recheck"].includes(r.phase) ? ", done" : ""}` : undefined}
+                    onClick={() => onSession(v.session)}
+                  >
+                    {v.focus ? TEMPLATES[v.focus] || v.focus : "Its reviewer"}
+                    {v.done && ["review", "recheck"].includes(r.phase) && " ✓"}
+                  </button>
+                ))}
           </div>
           {!r.findings?.length && <p className="board-muted">{r.phase === "review" ? "Reviewing…" : "No findings."}</p>}
           {(r.findings || []).map((f) => (
             <div key={f.id} className="board-finding">
               <div>
-                <span className="board-fid">{f.id}</span> {f.text}
+                <span className="board-fid">{f.id}</span> {f.by && <span className="board-by">{TEMPLATES[f.by] || f.by}</span>} {f.text}
               </div>
               {f.verdict && (
                 <div className="board-verdict">
                   <span className={cx("board-tag", f.verdict)}>{f.verdict === "fixed" ? "Fixed" : "Rejected"}</span>
                   {f.reason}
                   {f.recheck === "holds" && <span className="board-ok"> ✓ {f.verdict === "fixed" ? "holds" : "reviewer agrees"}</span>}
-                  {f.recheck === "fails" && <span className="board-fails"> ✕ {f.note}</span>}
+                  {f.recheck === "fails" && (
+                    <span className="board-fails">
+                      {" "}✕ {f.fails > 1 && `failed ${f.fails} times: `}
+                      {f.note}
+                    </span>
+                  )}
                   {!f.recheck && r.phase === "recheck" && <span className="board-running"> Rechecking…</span>}
                 </div>
               )}
@@ -3024,7 +3125,20 @@ const MOVE_STARTS = { scope: "scope", plan: "planner", build: "builder" };
 
 // codePending is the line comments not yet sent to the builder ({ count,
 // send }); onSent shows the builder taking them.
-export function Foot({ t, remote, drives, models, onMove, act, codePending, onSent }) {
+// countSlices is how many slices a plan has: "### N." headings in its
+// "## Slices" section, as dv reads them to make their tickets.
+export function countSlices(plan) {
+  let inSlices = false;
+  let n = 0;
+  for (const line of (plan || "").split("\n")) {
+    if (line.startsWith("## ")) inSlices = /^##\s+Slices\s*$/i.test(line);
+    else if (inSlices && /^###\s+\d+\.\s+\S/.test(line)) n++;
+  }
+  return n;
+}
+
+// slices is the plan's count, for building it slice by slice.
+export function Foot({ t, remote, drives, models, onMove, act, codePending, onSent, slices = 0 }) {
   // The pull request description's, kept on disk as its box keeps them.
   const [prSaved, setPrSaved] = usePref("repo", `board:comments:${t.id}:pr`, null);
   // The button clicked while what it does is under way - pushing and opening a
@@ -3079,10 +3193,30 @@ export function Foot({ t, remote, drives, models, onMove, act, codePending, onSe
     case "plan":
       if (t.question) hint = "The build resumes once the question is answered.";
       else if (t.scopeQuestion) hint = `The plan resumes once ${t.parent}'s scoper answers.`;
-      else buttons = [INDEX[t.started] <= INDEX.scope && back("scope"), to("build", "Approve plan", t.ready && !t.working)].filter(Boolean);
+      else {
+        // Built slice by slice, a ticket each, once there are enough slices to be worth it.
+        const ready = t.ready && !t.working;
+        const bySlice = slices >= 4;
+        buttons = [
+          INDEX[t.started] <= INDEX.scope && back("scope"),
+          slices >= 2 && (
+            <button
+              key="slices"
+              className={ready && bySlice ? "primary" : "btn"}
+              disabled={!!busy}
+              title={`A ticket for each of its ${slices} slices, built and reviewed one after another into this ticket's branch; one pull request once the last is in`}
+              onClick={() => run("slices", () => act(api.slicePlan(t.id)))}
+            >
+              {working("slices", "Approve and build slice by slice", "Making the slices…")}
+            </button>
+          ),
+          to("build", "Approve plan", ready && !bySlice),
+        ].filter(Boolean);
+      }
       break;
     case "build":
-      buttons = [back("plan"), reviewing(t) && to("review", "Skip to your review")].filter(Boolean);
+      if (t.sliced && !t.sessions?.builder) hint = "Its slices are built one by one, a ticket each; it opens one pull request once they are all in.";
+      else buttons = [back("plan"), reviewing(t) && to("review", "Skip to your review")].filter(Boolean);
       break;
     case "review": {
       if (t.merging) hint = "Merges once CI passes.";
@@ -3097,9 +3231,10 @@ export function Foot({ t, remote, drives, models, onMove, act, codePending, onSe
         if (codePending) await codePending.send();
         onSent?.();
       };
-      const opening = remote && !t.pr;
-      const approve = opening ? "Approve: open it, merge when CI passes" : "Approve, merge when CI passes";
-      const approving = opening ? "Opening the pull request…" : "Approving…";
+      // A slice merges into its parent's branch, with no pull request of its own.
+      const opening = remote && !t.pr && !t.slice;
+      const approve = t.slice ? `Approve: merge into ${t.parent}` : opening ? "Approve: open it, merge when CI passes" : "Approve, merge when CI passes";
+      const approving = t.slice ? "Merging…" : opening ? "Opening the pull request…" : "Approving…";
       // Nothing is published until you say so: open it for others to see, or approve and it opens on the way to merging.
       buttons = [
         back("build"),
