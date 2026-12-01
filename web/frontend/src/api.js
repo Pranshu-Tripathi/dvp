@@ -253,6 +253,9 @@ export const api = {
   ticket: (id) => req(`/api/board/${encodeURIComponent(id)}`),
   addTicket: (t) => req("/api/board", { method: "POST", body: JSON.stringify(t) }),
   // patch: any of { title, request, templates, model }.
+  discordGuilds: () => req("/api/discord/guilds"),
+  discordChannels: (guild) => req(`/api/discord/guilds/${encodeURIComponent(guild)}/channels`),
+  ticketDiscord: (id, guildId, channelId) => req(`/api/board/${encodeURIComponent(id)}/discord`, { method: "POST", body: JSON.stringify({ guildId, channelId }) }),
   patchTicket: (id, patch) => req(`/api/board/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(patch) }),
   deleteTicket: (id) => req(`/api/board/${encodeURIComponent(id)}`, { method: "DELETE" }),
   // anyway starts a ticket out of the Inbox though what it waits for isn't merged.

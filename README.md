@@ -174,6 +174,31 @@ applies to tickets whose first role starts after the refresh. Split tickets
 and plan slices inherit their parent’s pin. Existing sessions created before
 this feature pin the library the next time a board role starts or resumes.
 
+## Ticket milestones in Discord
+
+Start the hub with the same bot settings as shadow-cube-bridge. If its checkout
+is next to dvp, run this from dvp:
+
+```sh
+DV_DISCORD_ENV_FILE=../shadow-cube-bridge/.env ./dv hub
+```
+
+DV reads `DISCORD_TOKEN` and the optional `DISCORD_GUILD_ID` from that file.
+Environment variables take precedence. Set the guild ID to restrict the picker
+and delivery to one Discord server.
+
+Open a ticket in the main checkout’s board and choose **Discord milestones →
+Choose channel**. Select a server and text or announcement channel, then
+**Start broadcasting**. The bot needs **View Channel** and **Send Messages**.
+DV posts a confirmation with the ticket ID, title and current stage. Later posts
+cover stage moves, approvals requested, reviews, splits, pull requests, CI,
+problems, and archiving or restoring. Each ticket has its own destination.
+
+**Manage** lets you change the channel or stop broadcasting. Either action
+discards pending updates for the old channel. While the hub has the project
+open, it retries delayed deliveries in order and shows errors on the ticket.
+Pending milestones survive a restart.
+
 ## Flags
 
 ```

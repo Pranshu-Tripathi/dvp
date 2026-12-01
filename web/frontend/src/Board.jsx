@@ -1,4 +1,5 @@
 import { createContext, Fragment, useCallback, useContext, useEffect, useId, useMemo, useRef, useState } from "react";
+import { TicketDiscord } from "./TicketDiscord.jsx";
 import { TicketPromptPin } from "./PromptLibrary.jsx";
 import { JiraImportButton, JiraLink } from "./JiraImport.jsx";
 import { api } from "./api.js";
@@ -716,6 +717,7 @@ export default function BoardView({ active, board, load, loadError, openId, onOp
           onOpenCode={onOpenCode}
           onClose={() => setOpenId(null)}
           onMove={move}
+          reload={load}
           act={act}
         />
       )}
@@ -1033,7 +1035,7 @@ function InboxEdit({ draft, onChange, onSave, onCancel, rows = 10 }) {
 // sent, sent().
 const PendingCode = createContext(null);
 
-function TicketModal({ id, summary, byId, known, drives, models, session, onOpenTicket, onOpenFile, onSymbol, onOpenCode, onLooking, onClose, onMove, act }) {
+function TicketModal({ id, summary, reload, byId, known, drives, models, session, onOpenTicket, onOpenFile, onSymbol, onOpenCode, onLooking, onClose, onMove, act }) {
   const data = useTicket(id, summary);
   const t = data.ticket;
   // The strip is the way round a ticket: a stage shows its document and its
@@ -1148,6 +1150,7 @@ function TicketModal({ id, summary, byId, known, drives, models, session, onOpen
         <LabelEditor labels={t.labels} known={known} onChange={(labels) => act(api.patchTicket(t.id, { labels }))} />
         <Related t={t} byId={byId} onOpen={onOpenTicket} onWaits={drives && !t.archived ? (after) => act(api.patchTicket(t.id, { after })) : undefined} />
       </div>
+      <TicketDiscord ticket={summary} drives={drives} reload={reload} />
       <TicketPromptPin pin={t.promptPin} />
       <NothingNote t={t} />
       <Suggested t={t} drives={drives} act={act} />

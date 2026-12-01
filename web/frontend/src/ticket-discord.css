@@ -1,0 +1,18 @@
+.ticket-discord { flex: none; min-width: 0; margin: 0 16px 10px; color: var(--fg-2); }
+.td-summary, .td-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.td-summary { font-size: var(--fs-sm); }
+.td-summary > svg { color: var(--fg-3); }
+.td-summary .td-toggle { font-size: var(--fs-xs); gap: 4px; }
+.td-channel { color: var(--accent); text-decoration: none; overflow-wrap: anywhere; }
+.td-channel:hover { text-decoration: underline; }
+.td-picker { margin-top: 8px; padding: 12px; background: var(--bg-panel); border: 1px solid var(--border-soft); border-radius: var(--r-lg); }
+.td-picker > p, .td-warning { margin: 0 0 8px; font-size: var(--fs-sm); }
+.td-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.td-fields label { display: grid; min-width: 0; gap: 4px; font-size: var(--fs-xs); }
+.td-fields select { box-sizing: border-box; width: 100%; min-width: 0; padding: 6px; color: var(--fg); background: var(--bg); border: 1px solid var(--border); border-radius: var(--r-md); font: inherit; font-size: var(--fs-sm); }
+.td-fields select:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.td-warning { margin: 6px 0 0; color: var(--del); }
+.td-actions { margin-top: 10px; justify-content: flex-end; }
+.td-save:not(:disabled) { background: var(--accent-fill); color: var(--accent-fg); }
+.phone .td-fields { grid-template-columns: 1fr; }
+.phone .td-fields select, .phone .td-actions button, .phone .td-toggle { min-height: 36px; }

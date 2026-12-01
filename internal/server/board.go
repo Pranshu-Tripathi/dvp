@@ -655,7 +655,9 @@ func (s *Server) handleDeleteTicket(w http.ResponseWriter, r *http.Request) {
 		for _, sid := range t.Sessions {
 			s.agent.SetOpen(sid, false)
 		}
+		s.discordMu.Lock()
 		err = s.board.Delete(id)
+		s.discordMu.Unlock()
 	}
 	if err != nil {
 		writeErr(w, ticketStatus(err), err)
