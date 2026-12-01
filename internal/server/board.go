@@ -1232,7 +1232,10 @@ func (s *Server) planPromptFor(t store.Ticket) string {
 // startRole starts a fresh session for the ticket's role, working in cwd, and
 // sends it prompt.
 func (s *Server) startRole(t store.Ticket, role, cwd, prompt string) (store.Ticket, error) {
-	id, err := s.agent.CreateIn(cwd)
+	if _, err := s.board.PinPrompts(t.ID); err != nil {
+		return t, err
+	}
+	id, err := s.agent.CreateIn(cwd, store.BoardRole{Ticket: t.ID, Role: role})
 	if err != nil {
 		return t, err
 	}

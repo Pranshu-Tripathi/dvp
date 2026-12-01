@@ -33,6 +33,12 @@ type Block struct {
 	Tool  string `json:"tool,omitempty"`
 }
 
+// RoleLaunch points to the pinned board instructions and optional native skill plugin.
+type RoleLaunch struct {
+	SystemFile string
+	PluginDir  string
+}
+
 // proc is a session dv runs: `claude -p` reading stream-json on stdin and
 // writing it to stdout, kept running between turns so each message is not a
 // fresh start.
@@ -50,6 +56,8 @@ type proc struct {
 	// instructions is what dv adds to Claude Code's system prompt; read at each
 	// start, since a resume does not keep it.
 	instructions func() string
+	loadRole     func() (RoleLaunch, error)
+	roleLaunch   RoleLaunch
 	env          func() []string // added to the process's environment at each start
 	// unasked says whether AutoAskEdits leaves an edit to the file to auto mode.
 	unasked func(path string) bool
@@ -165,7 +173,12 @@ func (p *proc) args(name string) []string {
 	if p.suggests != nil && p.suggests() {
 		args = append(args, "--prompt-suggestions")
 	}
-	if p.instructions != nil {
+	if p.roleLaunch.PluginDir != "" {
+		args = append(args, "--plugin-dir", p.roleLaunch.PluginDir)
+	}
+	if p.roleLaunch.SystemFile != "" {
+		args = append(args, "--append-system-prompt-file", p.roleLaunch.SystemFile)
+	} else if p.instructions != nil {
 		if s := p.instructions(); s != "" {
 			args = append(args, "--append-system-prompt", s)
 		}
@@ -196,6 +209,13 @@ func (p *proc) nameToStart() string {
 func (p *proc) startLocked(name string) error {
 	if p.cmd != nil {
 		return nil
+	}
+	if p.loadRole != nil {
+		role, err := p.loadRole()
+		if err != nil {
+			return fmt.Errorf("loading board role instructions: %w", err)
+		}
+		p.roleLaunch = role
 	}
 	if p.agyKind {
 		return p.startAgyLocked()

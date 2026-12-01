@@ -97,7 +97,7 @@ func runFakeAgy() {
 		switch m.Method {
 		case "initialize":
 			reply(map[string]any{"protocolVersion": 1, "agentInfo": map[string]any{"name": "Antigravity ACP Server", "version": "1.5.12"},
-				"agentCapabilities": map[string]any{"loadSession": true, "promptCapabilities": map[string]any{"image": true}, "sessionCapabilities": map[string]any{"resume": map[string]any{}}}})
+				"agentCapabilities": map[string]any{"_meta": map[string]any{"antigravity": map[string]any{"systemPrompt": map[string]any{"append": os.Getenv("DV_FAKE_AGY_APPEND") == "1"}}}, "loadSession": true, "promptCapabilities": map[string]any{"image": true}, "sessionCapabilities": map[string]any{"resume": map[string]any{}}}})
 		case "authenticate":
 			if os.Getenv("DV_FAKE_AGY_SIGNED_OUT") != "" {
 				send(map[string]any{"jsonrpc": "2.0", "id": m.ID, "error": map[string]any{"code": -32603, "message": "No browser is available here (no graphical display is available to open a browser). Run `agy acp --login` in a terminal on this machine, then retry; or use a Gemini API key."}})
@@ -476,5 +476,82 @@ func TestAnAgySessionLookedAtIsNotStarted(t *testing.T) {
 	}
 	if saved.Agent(id) != "" || m.procs[id].agyKind {
 		t.Fatal("still agy's")
+	}
+}
+
+func TestAntigravityBoardInstructionsOnStartAndResume(t *testing.T) {
+	for _, native := range []bool{false, true} {
+		t.Run(fmt.Sprint("native-", native), func(t *testing.T) {
+			if native {
+				t.Setenv("DV_FAKE_AGY_APPEND", "1")
+			} else {
+				t.Setenv("DV_FAKE_AGY_APPEND", "0")
+			}
+			log := useFakeAgy(t)
+			root := t.TempDir()
+			file := filepath.Join(root, "board.md")
+			const instruction = "Pinned board instructions"
+			if err := os.WriteFile(file, []byte(instruction), 0600); err != nil {
+				t.Fatal(err)
+			}
+			saved, err := store.OpenSessions(root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			broker := permit.New(root)
+			defer answerAll(t, broker)()
+			open := func() *Manager {
+				m := New(root, broker, saved)
+				m.RoleLaunch = func(id string, role store.BoardRole, defaults func() string) (RoleLaunch, error) {
+					return RoleLaunch{SystemFile: file}, nil
+				}
+				return m
+			}
+			m := open()
+			defer m.Close()
+			id, err := m.CreateIn(root, store.BoardRole{Ticket: "REPO-1", Role: "scope"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			model := "agy/gemini-4-neon"
+			if err := m.Configure(id, &model, nil, nil); err != nil {
+				t.Fatal(err)
+			}
+			send := func(m *Manager) {
+				if _, err := m.Send(id, "", "continue", nil); err != nil {
+					t.Fatal(err)
+				}
+				waitIdle(t, m, id)
+			}
+			send(m)
+			send(m)
+			m.Close()
+			next := open()
+			defer next.Close()
+			send(next)
+			data, err := os.ReadFile(log)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var newWith, promptsWith int
+			for line := range strings.SplitSeq(string(data), "\n") {
+				if !strings.Contains(line, instruction) {
+					continue
+				}
+				if strings.HasPrefix(line, "session/new ") {
+					newWith++
+				}
+				if strings.HasPrefix(line, "session/prompt ") {
+					promptsWith++
+				}
+			}
+			wantNew := 0
+			if native {
+				wantNew = 1
+			}
+			if newWith != wantNew || promptsWith != 2-wantNew {
+				t.Fatalf("new with instructions %d, prompts with instructions %d", newWith, promptsWith)
+			}
+		})
 	}
 }

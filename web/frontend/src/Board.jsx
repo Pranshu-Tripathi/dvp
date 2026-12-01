@@ -1,4 +1,5 @@
 import { createContext, Fragment, useCallback, useContext, useEffect, useId, useMemo, useRef, useState } from "react";
+import { TicketPromptPin } from "./PromptLibrary.jsx";
 import { JiraImportButton, JiraLink } from "./JiraImport.jsx";
 import { api } from "./api.js";
 import { applyFileFilters, chase, cx, isMac, isTyping, laidOut, listFilter, relTime, usePersisted, yOf } from "./util.js";
@@ -1147,6 +1148,7 @@ function TicketModal({ id, summary, byId, known, drives, models, session, onOpen
         <LabelEditor labels={t.labels} known={known} onChange={(labels) => act(api.patchTicket(t.id, { labels }))} />
         <Related t={t} byId={byId} onOpen={onOpenTicket} onWaits={drives && !t.archived ? (after) => act(api.patchTicket(t.id, { after })) : undefined} />
       </div>
+      <TicketPromptPin pin={t.promptPin} />
       <NothingNote t={t} />
       <Suggested t={t} drives={drives} act={act} />
       <Steps t={t} shown={shown} onPick={pick} />

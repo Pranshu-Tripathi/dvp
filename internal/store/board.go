@@ -33,6 +33,8 @@ var TicketRisks = []string{"high", "", "low"}
 // Ticket is one piece of work on a repository's board. What its agents write -
 // the full ticket and the plan - are Markdown files in its folder, not fields.
 type Ticket struct {
+	PromptPin *PromptPin `json:"promptPin,omitempty"`
+
 	Jira    *JiraSource `json:"jira,omitempty"`
 	ID      string      `json:"id"`
 	Title   string      `json:"title"`
@@ -554,6 +556,9 @@ func (b *Board) appendTicket(t Ticket) (Ticket, error) {
 			return Ticket{}, fmt.Errorf("%w: %s", ErrNoTicket, id)
 		}
 	}
+	if t.Parent != "" {
+		t.PromptPin = b.find(t.Parent).PromptPin
+	}
 	if err := b.check(&t); err != nil {
 		return Ticket{}, err
 	}
@@ -681,6 +686,10 @@ func StageIndex(stage string) int { return slices.Index(Stages, stage) }
 
 func (t *Ticket) clone() Ticket {
 	c := *t
+	if t.PromptPin != nil {
+		pin := *t.PromptPin
+		c.PromptPin = &pin
+	}
 	if t.Jira != nil {
 		source := *t.Jira
 		c.Jira = &source

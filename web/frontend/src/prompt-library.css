@@ -72,3 +72,10 @@
   .pl-pair { grid-template-columns: 1fr; }
   .pl-panel { padding: 12px; }
 }
+
+.ticket-prompt-pin {
+  display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: 4px 12px;
+  padding: 0 16px 10px; color: var(--fg-2); font-size: var(--fs-xs);
+}
+.ticket-prompt-pin span { display: inline-flex; align-items: center; gap: 4px; }
+.ticket-prompt-pin code { font-family: var(--font-mono); }
