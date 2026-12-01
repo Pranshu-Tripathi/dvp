@@ -2,6 +2,7 @@
 // ticket's screen over it. A ticket's agents are talked to in the session
 // screen, as any session is.
 import { useCallback, useMemo, useState } from "react";
+import { JiraImportButton, JiraLink } from "../JiraImport.jsx";
 import { api } from "../api.js";
 import { cx } from "../util.js";
 import {
@@ -47,7 +48,7 @@ export default function PhoneBoard({ shown, models, onOpenSession, onOpenFile })
       (t) =>
         (archived ? t.archived : !t.archived) &&
         (!labelFilter.length || labelFilter.some((l) => t.labels?.includes(l))) &&
-        (!q || [t.id, t.title, t.request, ...(t.labels || [])].join("\n").toLowerCase().includes(q)),
+        (!q || [t.id, t.jira?.key, t.title, t.request, ...(t.labels || [])].join("\n").toLowerCase().includes(q)),
     )
     .map((t) => ({ t, s: cardState(t, byId) }));
   const needs = rows.filter(({ s, t }) => needsYou(s) && !t.archived);
@@ -88,6 +89,7 @@ export default function PhoneBoard({ shown, models, onOpenSession, onOpenFile })
       <div className="p-board-filters">
         <input className="board-search" type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search tickets" />
         <div className="board-chips">
+          <JiraImportButton board={board} load={load} />
           <button className={cx("board-chip", "small", archived && "on")} onClick={() => setArchived((a) => !a)}>
             Archived
           </button>
@@ -196,6 +198,7 @@ function TicketScreen({ id, summary, byId, known, drives, models, onBack, onOpen
       </header>
       <div className="p-ticket-scroll">
         <div className="p-ticket-labels">
+          <JiraLink source={t.jira} />
           <LabelEditor labels={t.labels} known={known} onChange={(labels) => act(api.patchTicket(t.id, { labels }))} />
           <Related t={t} byId={byId} onOpen={onOpenTicket} onWaits={drives && !t.archived ? (after) => act(api.patchTicket(t.id, { after })) : undefined} />
         </div>
