@@ -21,6 +21,8 @@ type Sessions struct {
 }
 
 type sessionsDoc struct {
+	BoardRoles map[string]BoardRole `json:"boardRoles,omitempty"`
+
 	Format    int                 `json:"format"`
 	Open      []string            `json:"open"`                // most recently opened first
 	Temporary []string            `json:"temporary,omitempty"` // left out of the list once closed
@@ -407,6 +409,40 @@ func (s *Sessions) SetTitle(id string, t Title) error {
 	}
 	s.doc.Titles[id] = t
 	return s.file.save(s.doc)
+}
+
+// BoardRole identifies a session even after a later round replaces it on the ticket.
+type BoardRole struct {
+	Ticket string `json:"ticket"`
+	Role   string `json:"role"`
+}
+
+func (s *Sessions) BoardRole(id string) (BoardRole, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.sync(); err != nil {
+		return BoardRole{}, err
+	}
+	return s.doc.BoardRoles[id], nil
+}
+
+func (s *Sessions) OpenBoardRole(id string, role BoardRole) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.sync(); err != nil {
+		return err
+	}
+	if s.doc.BoardRoles == nil {
+		s.doc.BoardRoles = map[string]BoardRole{}
+	}
+	s.doc.BoardRoles[id] = role
+	s.doc.Open = slices.Insert(s.doc.Open, 0, id)
+	if err := s.file.save(s.doc); err != nil {
+		delete(s.doc.BoardRoles, id)
+		s.doc.Open = s.doc.Open[1:]
+		return err
+	}
+	return nil
 }
 
 // Set opens or closes a session, reporting whether that changed anything.

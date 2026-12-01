@@ -40,6 +40,7 @@ type Manager struct {
 	// Instructions is what dv adds to a session's own as it starts. Set once,
 	// as Suggests is.
 	Instructions func() string
+	RoleLaunch   func(session string, role store.BoardRole, defaults func() string) (RoleLaunch, error)
 	// CloseIdle is how long an open session may go without a message before
 	// it moves to Recent; 0 is never. Set once, as Suggests is.
 	CloseIdle func() time.Duration
@@ -507,32 +508,40 @@ func (m *Manager) Share(id string) error {
 
 // Create starts a new session in the repository. Nothing runs until the first
 // message is sent.
-func (m *Manager) Create() (string, error) { return m.create(m.root, false) }
+func (m *Manager) Create() (string, error) { return m.create(m.root, false, store.BoardRole{}) }
 
 // CreateAsk is Create for the Ask panel: marked before anything is told of
 // it, so it is never listed, and never open, being the panel's alone.
-func (m *Manager) CreateAsk() (string, error) { return m.create(m.root, true) }
+func (m *Manager) CreateAsk() (string, error) { return m.create(m.root, true, store.BoardRole{}) }
 
 // CreateIn is Create for a session that works in a folder under the
 // repository, such as a worktree kept inside it.
-func (m *Manager) CreateIn(cwd string) (string, error) {
+func (m *Manager) CreateIn(cwd string, role store.BoardRole) (string, error) {
 	if !within(cwd, m.root) {
 		return "", fmt.Errorf("%s is not inside %s", cwd, m.root)
 	}
-	return m.create(cwd, false)
+	return m.create(cwd, false, role)
 }
 
-func (m *Manager) create(cwd string, ask bool) (string, error) {
+func (m *Manager) create(cwd string, ask bool, role store.BoardRole) (string, error) {
 	id := newUUID()
 	m.mu.Lock()
+	if role.Ticket != "" {
+		if err := m.saved.OpenBoardRole(id, role); err != nil {
+			m.mu.Unlock()
+			return "", err
+		}
+	}
 	m.procs[id] = m.newProc(id, cwd, false)
 	m.mu.Unlock()
 	if ask {
 		if err := m.saved.SetAsk(id, true); err != nil {
 			return "", err
 		}
-	} else if _, err := m.saved.Set(id, true); err != nil {
-		return "", err
+	} else if role.Ticket == "" {
+		if _, err := m.saved.Set(id, true); err != nil {
+			return "", err
+		}
 	}
 	m.broker.Notify()
 	return id, nil
@@ -665,6 +674,16 @@ func (m *Manager) newProc(id, cwd string, resume bool) *proc {
 	p.named = func() string { return agentName(transcriptFiles(m.root)[id]) }
 	p.suggests = func() bool { return m.Suggests != nil && m.Suggests() }
 	p.instructions = m.instructions
+	p.loadRole = func() (RoleLaunch, error) {
+		if m.RoleLaunch == nil {
+			return RoleLaunch{}, nil
+		}
+		role, err := m.saved.BoardRole(id)
+		if err != nil {
+			return RoleLaunch{}, err
+		}
+		return m.RoleLaunch(id, role, m.instructions)
+	}
 	p.env = func() []string {
 		if m.Env == nil {
 			return nil
