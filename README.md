@@ -145,6 +145,17 @@ Select issues and click **Import to Inbox**. Each ticket keeps its Jira link,
 summary, and description. Repeating the import skips existing tickets, including
 archived ones. Importing only reads Jira.
 
+## GitHub access on the board
+
+DV uses `gh` for pull requests and Git for fetching commits and pushing ticket
+branches. If GitHub rejects the SSH key on a fetch or push, DV retries over
+HTTPS using the account signed in to `gh`. The retry uses command-local Git
+settings. Your checkout keeps its configured SSH remote.
+
+Run `gh auth status --hostname github.com` as the user who starts the hub to
+check the active account. It needs read access to fetch the repository and
+write access to publish a ticket branch.
+
 ## Project prompts and skills
 
 In the main checkout’s **Settings → Prompts & skills**, enter a GitHub repository,
