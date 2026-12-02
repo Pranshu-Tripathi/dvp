@@ -302,7 +302,7 @@ func emptyBoard() boardDoc { return boardDoc{Format: format, Next: 1, Tickets: [
 
 var notLetter = regexp.MustCompile(`[^A-Za-z0-9]+`)
 
-// TicketPrefix makes a repository's name into the start of its ticket IDs.
+// TicketPrefix makes a repository's name into the prefix for locally numbered tickets.
 func TicketPrefix(name string) string {
 	p := strings.ToUpper(notLetter.ReplaceAllString(name, ""))
 	if len(p) > 6 {
@@ -568,8 +568,24 @@ func (b *Board) appendTicket(t Ticket) (Ticket, error) {
 	if b.doc.Prefix == "" {
 		b.doc.Prefix = b.prefix
 	}
-	t.ID = fmt.Sprintf("%s-%d", b.doc.Prefix, b.doc.Next)
-	b.doc.Next++
+	if t.Jira != nil {
+		source := *t.Jira
+		if !jiraIssueKey.MatchString(source.Key) {
+			return Ticket{}, TicketError(fmt.Sprintf("invalid Jira issue key %q", source.Key))
+		}
+		if b.find(source.Key) != nil {
+			return Ticket{}, fmt.Errorf("%w: %s", ErrTicketIDInUse, source.Key)
+		}
+		t.Jira, t.ID = &source, source.Key
+	} else {
+		for {
+			t.ID = fmt.Sprintf("%s-%d", b.doc.Prefix, b.doc.Next)
+			b.doc.Next++
+			if b.find(t.ID) == nil {
+				break
+			}
+		}
+	}
 	now := time.Now().UTC().Truncate(time.Second)
 	t.CreatedAt, t.UpdatedAt, t.StageAt = now, now, now
 	if t.Stage != "inbox" {

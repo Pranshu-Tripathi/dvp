@@ -64,7 +64,7 @@ func (r *Repo) RemoveWorktree(path, branch string) error {
 
 // Push sends the branch checked out in dir to origin and tracks it there.
 func Push(dir, branch string) error {
-	_, err := gitIn(dir, 3*time.Minute, "push", "--set-upstream", "origin", "HEAD:refs/heads/"+branch)
+	_, err := gitRemoteIn(dir, 3*time.Minute, "push", "--set-upstream", "origin", "HEAD:refs/heads/"+branch)
 	return err
 }
 

@@ -86,7 +86,7 @@ func (r *Repo) PullRequest() *PR {
 	}
 	// The branch's diff is measured from the base's tip, so it has to be here.
 	if pr != nil && pr.BaseSHA != "" && !r.hasCommit(pr.BaseSHA) {
-		gitIn(r.Root, time.Minute, "fetch", "--quiet", "--no-tags", "--", r.remoteFor(pr.URL), "refs/heads/"+pr.Base)
+		gitRemoteIn(r.Root, time.Minute, "fetch", "--quiet", "--no-tags", "--", r.remoteFor(pr.URL), "refs/heads/"+pr.Base)
 	}
 	prMu.Lock()
 	prCache[key] = prAnswer{pr, time.Now()}
@@ -154,7 +154,7 @@ func (r *Repo) FetchPR(arg string) (*PR, error) {
 	n := strconv.Itoa(pr.Number)
 	// A fork's branch is not on the base repository, but GitHub keeps every
 	// pull request's head there as refs/pull/<n>/head.
-	if _, err := gitIn(r.Root, 2*time.Minute, "fetch", "--quiet", "--no-tags", "--", r.remoteFor(pr.URL),
+	if _, err := gitRemoteIn(r.Root, 2*time.Minute, "fetch", "--quiet", "--no-tags", "--", r.remoteFor(pr.URL),
 		"+refs/pull/"+n+"/head:"+prRef(pr.Number, "head"), "+refs/heads/"+pr.Base+":"+prRef(pr.Number, "base")); err != nil {
 		return nil, fmt.Errorf("could not fetch #%s: %w", n, err)
 	}

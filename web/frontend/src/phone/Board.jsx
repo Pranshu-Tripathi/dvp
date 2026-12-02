@@ -201,7 +201,7 @@ function TicketScreen({ id, summary, reload, byId, known, drives, models, onBack
       </header>
       <div className="p-ticket-scroll">
         <div className="p-ticket-labels">
-          <JiraLink source={t.jira} />
+          <JiraLink source={t.jira} ticketId={t.id} />
           <LabelEditor labels={t.labels} known={known} onChange={(labels) => act(api.patchTicket(t.id, { labels }))} />
           <Related t={t} byId={byId} onOpen={onOpenTicket} onWaits={drives && !t.archived ? (after) => act(api.patchTicket(t.id, { after })) : undefined} />
         </div>
