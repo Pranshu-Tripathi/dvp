@@ -1110,7 +1110,7 @@ function TicketModal({ id, summary, reload, byId, known, drives, models, session
       <div className="board-ticket-head">
         <span className="board-id">{t.id}</span>
         <span className="board-ticket-title">{t.title}</span>
-        <JiraLink source={t.jira} />
+        <JiraLink source={t.jira} ticketId={t.id} />
         <PRBadge t={t} />
         {t.branch && <span className="board-branch">{t.branch}</span>}
         <span className="spacer" />

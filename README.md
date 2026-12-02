@@ -141,9 +141,14 @@ signed-in site, run `acli jira auth switch` before previewing.
 The default search lists open issues assigned to you. Enter a project key to
 narrow it, or supply a full JQL query to replace the default search. A successful
 preview saves these settings on this repository’s board and shows up to 100 matches.
-Select issues and click **Import to Inbox**. Each ticket keeps its Jira link,
-summary, and description. Repeating the import skips existing tickets, including
-archived ones. Importing only reads Jira.
+Select issues and click **Import to Inbox**. A newly imported ticket uses its Jira
+issue key (for example, `SEAM-380`) as its DV ID and keeps the Jira link,
+summary, and description. Locally created tickets keep the board’s numbering.
+The preview flags keys already used by a different ticket on this board.
+
+Repeat imports recognize issues by Jira site and immutable issue ID, even after
+a Jira project move or DV archive. Tickets imported with an earlier version of
+DV retain their original IDs and worktree paths. Importing only reads Jira.
 
 ## GitHub access on the board
 
