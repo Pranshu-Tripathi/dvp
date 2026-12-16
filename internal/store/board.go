@@ -33,7 +33,8 @@ var TicketRisks = []string{"high", "", "low"}
 // Ticket is one piece of work on a repository's board. What its agents write -
 // the full ticket and the plan - are Markdown files in its folder, not fields.
 type Ticket struct {
-	PromptPin *PromptPin `json:"promptPin,omitempty"`
+	Discord   *DiscordChannel `json:"discord,omitempty"`
+	PromptPin *PromptPin      `json:"promptPin,omitempty"`
 
 	Jira    *JiraSource `json:"jira,omitempty"`
 	ID      string      `json:"id"`
@@ -256,6 +257,8 @@ type Finding struct {
 }
 
 type boardDoc struct {
+	Discord map[string][]DiscordMilestone `json:"discord,omitempty"`
+
 	Jira    JiraConfig `json:"jira,omitzero"`
 	Format  int        `json:"format"`
 	Prefix  string     `json:"prefix"`
@@ -604,8 +607,20 @@ func (b *Board) Update(id string, change func(*Ticket) error) (Ticket, error) {
 			t.StartedAt = t.UpdatedAt
 		}
 	}
+	old := b.doc.Tickets[i]
+	previous := b.doc.Discord[id]
+	b.recordDiscord(old, &t)
 	b.doc.Tickets[i] = &t
-	return t.clone(), b.file.save(b.doc)
+	if err := b.file.save(b.doc); err != nil {
+		b.doc.Tickets[i] = old
+		if len(previous) > 0 {
+			b.doc.Discord[id] = previous
+		} else {
+			delete(b.doc.Discord, id)
+		}
+		return Ticket{}, err
+	}
+	return t.clone(), nil
 }
 
 // Delete removes a ticket and its documents. Its sub-tickets stay, without a
@@ -620,6 +635,7 @@ func (b *Board) Delete(id string) error {
 	if i < 0 {
 		return fmt.Errorf("%w: %s", ErrNoTicket, id)
 	}
+	delete(b.doc.Discord, id)
 	b.doc.Tickets = slices.Delete(b.doc.Tickets, i, i+1)
 	for _, t := range b.doc.Tickets {
 		if t.Parent == id {
@@ -686,6 +702,10 @@ func StageIndex(stage string) int { return slices.Index(Stages, stage) }
 
 func (t *Ticket) clone() Ticket {
 	c := *t
+	if t.Discord != nil {
+		d := *t.Discord
+		c.Discord = &d
+	}
 	if t.PromptPin != nil {
 		pin := *t.PromptPin
 		c.PromptPin = &pin

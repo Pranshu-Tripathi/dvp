@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"dv/internal/agent"
+	"dv/internal/discord"
 	"dv/internal/gitx"
 	"dv/internal/logs"
 	"dv/internal/notify"
@@ -90,6 +91,8 @@ type Server struct {
 	notices     *notify.Folder
 	stopNotices context.CancelFunc
 
+	discord   boardDiscordAPI
+	discordMu sync.Mutex
 	board     *store.Board
 	prompts   projectPrompts
 	boardMu   sync.Mutex // one change of a ticket's stage at a time
@@ -160,15 +163,14 @@ func Open(dir string, user *store.Prefs, notices *notify.Folder) (*Server, error
 	s.agent.Unasked = UnaskedEdits(user)
 	s.agent.AutoTitles = AutoTitles(user)
 	if s.drivesBoard() {
+		s.discord = discord.FromEnv()
 		ctx, cancel := context.WithCancel(context.Background())
-		done := make(chan struct{})
-		go func() {
-			defer close(done)
-			s.watchBoard(ctx)
-		}()
+		var workers sync.WaitGroup
+		workers.Go(func() { s.watchBoard(ctx) })
+		workers.Go(func() { s.watchDiscord(ctx) })
 		s.stopBoard = func() {
 			cancel()
-			<-done
+			workers.Wait()
 		}
 	}
 	s.terms.OnFinish(s.terminalFinished)
@@ -324,6 +326,9 @@ func (s *Server) Handler(base string) http.Handler {
 	mux.HandleFunc("PATCH /api/notes/{id}", Guarded(s.handlePatchNote))
 	mux.HandleFunc("DELETE /api/notes/{id}", Guarded(s.handleDeleteNote))
 
+	mux.HandleFunc("GET /api/discord/guilds", Guarded(s.handleDiscordChoices))
+	mux.HandleFunc("GET /api/discord/guilds/{guild}/channels", Guarded(s.handleDiscordChoices))
+	mux.HandleFunc("POST /api/board/{id}/discord", Guarded(s.handleTicketDiscord))
 	mux.HandleFunc("GET /api/board", Guarded(s.handleBoard))
 	mux.HandleFunc("POST /api/board", Guarded(s.handleAddTicket))
 	mux.HandleFunc("GET /api/prompt-library", Guarded(s.handlePromptLibrary))
