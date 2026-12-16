@@ -67,9 +67,24 @@ esac
 		t.Fatal(result)
 	}
 	got := s.board.List()
-	if len(got) != 1 || got[0].Stage != "inbox" || got[0].Jira.Key != "TEAM-3" || got[0].Request != "Acceptance criteria\nKeep sessions" {
+	if len(got) != 1 || got[0].ID != "TEAM-3" || got[0].Stage != "inbox" || got[0].Jira.Key != "TEAM-3" || got[0].Request != "Acceptance criteria\nKeep sessions" {
 		t.Fatalf("tickets: %+v", got)
 	}
+	req := httptest.NewRequest("GET", "/api/board/TEAM-3", nil)
+	req.SetPathValue("id", "TEAM-3")
+	w := httptest.NewRecorder()
+	s.handleTicket(w, req)
+	var detail struct{ Ticket store.Ticket }
+	if err := json.Unmarshal(w.Body.Bytes(), &detail); err != nil || w.Code != 200 || detail.Ticket.ID != "TEAM-3" {
+		t.Fatalf("ticket by Jira key: HTTP %d, %v", w.Code, err)
+	}
+	// A different Jira site may use that same key for an unrelated issue.
+	// The API must reject it even when the client missed the preview conflict.
+	if _, err := s.board.Update("TEAM-3", func(t *store.Ticket) error { t.Jira.Site = "other.example"; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	post(s.handleJiraImport, body, http.StatusConflict)
+
 }
 
 func TestJiraCustomFilter(t *testing.T) {

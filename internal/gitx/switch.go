@@ -196,7 +196,7 @@ func (r *Repo) Fetch() error {
 	if out, _ := r.run("remote"); strings.TrimSpace(out) == "" {
 		return nil
 	}
-	_, err := gitIn(r.Root, 2*time.Minute, "fetch", "--all", "--prune", "--quiet")
+	_, err := gitRemoteIn(r.Root, 2*time.Minute, "fetch", "--all", "--prune", "--quiet")
 	return err
 }
 

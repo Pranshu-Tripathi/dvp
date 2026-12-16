@@ -1,5 +1,14 @@
 package store
 
+import (
+	"errors"
+	"regexp"
+)
+
+// Imported keys become directory names, URL segments, and CLI identifiers.
+var jiraIssueKey = regexp.MustCompile(`^[A-Z][A-Z0-9_]*-[1-9][0-9]*$`)
+var ErrTicketIDInUse = errors.New("ticket ID already in use on this board")
+
 // JiraConfig belongs to the board, shared by all of its worktrees.
 type JiraConfig struct {
 	Site    string `json:"site"`

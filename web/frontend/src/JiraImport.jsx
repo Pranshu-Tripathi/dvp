@@ -2,9 +2,9 @@ import { useState } from "react";
 import { api } from "./api.js";
 import { Modal } from "./Overlays.jsx";
 
-export function JiraLink({ source }) {
+export function JiraLink({ source, ticketId }) {
   if (!source) return null;
-  return <a className="board-id" href={`https://${source.site}/browse/${encodeURIComponent(source.key)}`} target="_blank" rel="noreferrer">{source.key}</a>;
+  return <a className="board-id" href={`https://${source.site}/browse/${encodeURIComponent(source.key)}`} target="_blank" rel="noreferrer" aria-label={`Open ${source.key} in Jira`}>{source.key === ticketId ? "Open in Jira" : source.key}</a>;
 }
 
 export function JiraImportButton({ board, load }) {
@@ -24,6 +24,14 @@ function JiraImport({ board, onClose, load }) {
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const existing = new Map(board.tickets.filter(t => t.jira && t.jira.site === preview?.config.site).map(t => [t.jira.id, t.id]));
+
+  const occupied = new Set(board.tickets.map(t => t.id));
+  function issueStatus(issue) {
+    const id = existing.get(issue.id);
+    if (id) return id === issue.key ? "Already added" : `Already added · ${id}`;
+    return occupied.has(issue.key) ? "This ticket ID is already in use on the board." : "";
+  }
+  const importable = (preview?.issues || []).filter(issue => selected.includes(issue.id) && !issueStatus(issue)).map(issue => issue.id);
 
   function edit(key, value) {
     setConfig({ ...config, [key]: value });
@@ -55,7 +63,7 @@ function JiraImport({ board, onClose, load }) {
     setBusy("import");
     setError("");
     try {
-      const { added } = await api.jiraImport(preview.config.site, selected);
+      const { added } = await api.jiraImport(preview.config.site, importable);
       await load();
       setSelected([]);
       setMessage(added ? `Added ${added} ${added === 1 ? "ticket" : "tickets"} to the Inbox.` : "Already on this board.");
@@ -83,18 +91,19 @@ function JiraImport({ board, onClose, load }) {
       {preview && <>
         {preview.truncated && <p className="board-hint">Showing the first 100 matches. Narrow the search to see others.</p>}
         {!preview.issues?.length && <p>No matching issues.</p>}
-        <ul className="board-followup-list">{preview.issues?.map(issue =>
-          <li key={issue.id}><label className="check">
-            <input type="checkbox" disabled={!!busy || existing.has(issue.id)} checked={selected.includes(issue.id)} onChange={e => setSelected(e.target.checked ? [...selected, issue.id] : selected.filter(id => id !== issue.id))} />
-            <span><strong>{issue.key}</strong> {issue.fields.summary}{existing.has(issue.id) && <small className="board-followup-request">Already added · {existing.get(issue.id)}</small>}</span>
-          </label></li>
-        )}</ul>
+        <ul className="board-followup-list">{preview.issues?.map(issue => {
+          const status = issueStatus(issue);
+          return <li key={issue.id}><label className="check">
+            <input type="checkbox" disabled={!!busy || !!status} checked={!status && selected.includes(issue.id)} onChange={e => setSelected(e.target.checked ? [...selected, issue.id] : selected.filter(id => id !== issue.id))} />
+            <span><strong>{issue.key}</strong> {issue.fields.summary}{status && <small className="board-followup-request">{status}</small>}</span>
+          </label></li>;
+        })}</ul>
       </>}
       {error && <p className="board-error" role="alert">{error}</p>}
       {message && <p role="status">{message}</p>}
       <div className="board-form-foot">
         <button className="btn" disabled={!!busy} onClick={onClose}>Close</button>
-        <button className="btn" disabled={!!busy || !selected.length} onClick={add}>{busy === "import" ? "Importing…" : `Import to Inbox${selected.length ? ` (${selected.length})` : ""}`}</button>
+        <button className="btn" disabled={!!busy || !importable.length} onClick={add}>{busy === "import" ? "Importing…" : `Import to Inbox${importable.length ? ` (${importable.length})` : ""}`}</button>
       </div>
     </Modal>
   );

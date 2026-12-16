@@ -55,7 +55,7 @@ func (r *Repo) FastForward(branch string) (int, error) {
 	up = strings.TrimSpace(up)
 	if remote != "." {
 		fetchMu.Lock()
-		_, err := gitIn(r.Root, 2*time.Minute, "fetch", "--quiet", "--", remote)
+		_, err := gitRemoteIn(r.Root, 2*time.Minute, "fetch", "--quiet", "--", remote)
 		fetchMu.Unlock()
 		if err != nil {
 			return 0, fmt.Errorf("could not fetch %s: %w", remote, err)
@@ -114,6 +114,10 @@ func (r *Repo) checkouts() map[string]string {
 func gitIn(dir string, timeout time.Duration, args ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
+	return gitInContext(ctx, dir, args...)
+}
+
+func gitInContext(ctx context.Context, dir string, args ...string) (string, error) {
 	cmd := exec.CommandContext(ctx, "git", args...)
 	cmd.Dir, cmd.Env = dir, QuietEnv()
 	var stdout, stderr bytes.Buffer

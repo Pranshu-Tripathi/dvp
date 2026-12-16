@@ -1028,6 +1028,8 @@ func (s *Server) handleRunRound(w http.ResponseWriter, r *http.Request) {
 func ticketStatus(err error) int {
 	var bad store.TicketError
 	switch {
+	case errors.Is(err, store.ErrTicketIDInUse):
+		return http.StatusConflict
 	case errors.Is(err, store.ErrNoTicket):
 		return http.StatusNotFound
 	case errors.As(err, &bad), errors.Is(err, errNotDriver):
