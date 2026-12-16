@@ -145,6 +145,24 @@ Select issues and click **Import to Inbox**. Each ticket keeps its Jira link,
 summary, and description. Repeating the import skips existing tickets, including
 archived ones. Importing only reads Jira.
 
+## Project prompts and skills
+
+In the main checkout’s **Settings → Prompts & skills**, enter a GitHub repository,
+an optional folder, and an optional branch, tag, or commit. A blank ref follows
+the default branch. Private repositories use the server’s `GITHUB_PAT` or the
+account signed in with `gh auth login`.
+
+Place `system.md` in the source folder for shared instructions. The optional
+role files are `scope.md`, `plan.md`, `plan-review.md`, `build.md`, and
+`review.md`. Put skills and their supporting files under `skills/`.
+
+**Preview changes** shows the resolved commit and files added, modified or
+removed. Expand a changed file for a text excerpt. Choose **Prompts**, **Skills**,
+or both and click **Apply selection**. Each selected group replaces its saved
+copy. The board keeps the files and their origin under its shared Git data
+directory, available across restarts and worktrees. This release imports the
+library; connecting it to running board roles is the next phase.
+
 ## Flags
 
 ```
