@@ -2,6 +2,7 @@
 // ticket's screen over it. A ticket's agents are talked to in the session
 // screen, as any session is.
 import { useCallback, useMemo, useState } from "react";
+import { TicketPromptPin } from "../PromptLibrary.jsx";
 import { JiraImportButton, JiraLink } from "../JiraImport.jsx";
 import { api } from "../api.js";
 import { cx } from "../util.js";
@@ -202,6 +203,7 @@ function TicketScreen({ id, summary, byId, known, drives, models, onBack, onOpen
           <LabelEditor labels={t.labels} known={known} onChange={(labels) => act(api.patchTicket(t.id, { labels }))} />
           <Related t={t} byId={byId} onOpen={onOpenTicket} onWaits={drives && !t.archived ? (after) => act(api.patchTicket(t.id, { after })) : undefined} />
         </div>
+        <TicketPromptPin pin={t.promptPin} />
         <NothingNote t={t} />
         <Suggested t={t} drives={drives} act={act} />
         {t.askingSession && (

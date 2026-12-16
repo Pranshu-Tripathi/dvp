@@ -36,6 +36,10 @@ type PromptLibrary struct {
 func (b *Board) PromptLibrary() (PromptLibrary, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	return b.readPromptLibrary()
+}
+
+func (b *Board) readPromptLibrary() (PromptLibrary, error) {
 	var library PromptLibrary
 	data, err := os.ReadFile(filepath.Join(b.Dir(), "prompt-library.json"))
 	if errors.Is(err, os.ErrNotExist) {

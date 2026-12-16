@@ -25,8 +25,9 @@ type agyRun struct {
 	log *agyLog
 	cmd *exec.Cmd
 	// ready is closed once the session is open, or failed to: setupErr says.
-	ready    chan struct{}
-	setupErr error
+	ready            chan struct{}
+	setupErr         error
+	roleInstructions string // sent in session/new, or with the first turn on older agents and resumes
 
 	conn *acp.Conn
 
@@ -87,6 +88,14 @@ func (p *proc) startAgyLocked() error {
 	if bin == "" {
 		return errors.New("the Antigravity CLI, agy, is not installed: see antigravity.google/docs/install")
 	}
+	var roleInstructions string
+	if file := p.roleLaunch.SystemFile; file != "" {
+		data, err := os.ReadFile(file)
+		if err != nil {
+			return err
+		}
+		roleInstructions = string(data)
+	}
 	log, err := openAgyLog(p.cwd, p.id, p.wrote)
 	if err != nil {
 		return err
@@ -114,7 +123,7 @@ func (p *proc) startAgyLocked() error {
 		stdin.Close()
 		return err
 	}
-	a := &agyRun{p: p, log: log, cmd: cmd, ready: make(chan struct{}), calls: map[string]*agyCall{}}
+	a := &agyRun{p: p, log: log, cmd: cmd, roleInstructions: roleInstructions, ready: make(chan struct{}), calls: map[string]*agyCall{}}
 	a.conn = acp.New(stdin, stdout, a)
 	log.setMode(p.mode)
 	p.agy = a
@@ -225,9 +234,14 @@ func (a *agyRun) openSession(ctx context.Context, hs agyHandshake) error {
 		delete(params, "sessionId")
 	}
 	if !resumed {
-		if hs.AgentCapabilities.Meta.Antigravity.SystemPrompt.Append && p.instructions != nil {
-			if s := p.instructions(); s != "" {
-				params["_meta"] = map[string]any{"antigravity": map[string]any{"systemPrompt": map[string]any{"append": s}}}
+		if hs.AgentCapabilities.Meta.Antigravity.SystemPrompt.Append {
+			instructions := a.roleInstructions
+			if instructions == "" && p.instructions != nil {
+				instructions = p.instructions()
+			}
+			if instructions != "" {
+				a.roleInstructions = ""
+				params["_meta"] = map[string]any{"antigravity": map[string]any{"systemPrompt": map[string]any{"append": instructions}}}
 			}
 		}
 		err := a.call(ctx, "session/new", params, &r)
@@ -378,8 +392,13 @@ func (a *agyRun) prompt(text string, images []Image) {
 	}
 	a.mu.Lock()
 	sid, imagesOK := a.sid, a.hs.AgentCapabilities.PromptCapabilities.Image
+	roleInstructions := a.roleInstructions
+	a.roleInstructions = ""
 	a.mu.Unlock()
 	var blocks []map[string]any
+	if roleInstructions != "" {
+		blocks = append(blocks, map[string]any{"type": "text", "text": roleInstructions})
+	}
 	if text != "" {
 		blocks = append(blocks, map[string]any{"type": "text", "text": text})
 	}

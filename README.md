@@ -160,8 +160,19 @@ role files are `scope.md`, `plan.md`, `plan-review.md`, `build.md`, and
 removed. Expand a changed file for a text excerpt. Choose **Prompts**, **Skills**,
 or both and click **Apply selection**. Each selected group replaces its saved
 copy. The board keeps the files and their origin under its shared Git data
-directory, available across restarts and worktrees. This release imports the
-library; connecting it to running board roles is the next phase.
+directory, available across restarts and worktrees.
+
+When a ticket starts its first board session, dv pins the saved prompts and
+skills for that ticket. Scope, Plan, Plan review, Build and Review each get
+`system.md` and their matching role file alongside dv’s board instructions.
+All reviewers, including reviewers assigned a single focus, use `review.md`.
+Missing files are skipped. Every role can read the shared skills and their
+supporting files. Claude Code also loads them as the `dv-project` skill plugin.
+
+Ticket details show the pinned Git commits. Refreshing the project library
+applies to tickets whose first role starts after the refresh. Split tickets
+and plan slices inherit their parent’s pin. Existing sessions created before
+this feature pin the library the next time a board role starts or resumes.
 
 ## Flags
 

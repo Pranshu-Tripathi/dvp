@@ -1883,3 +1883,53 @@ func TestAnUnstartedSessionShowsItsPick(t *testing.T) {
 		t.Fatalf("shown on %q at %q effort", u.Live.Model, u.Live.Effort)
 	}
 }
+
+func TestRestoredBoardSessionReloadsItsLaunchOptions(t *testing.T) {
+	root := t.TempDir()
+	saved, err := store.OpenSessions(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	role := store.BoardRole{Ticket: "REPO-2", Role: "builder"}
+	m := New(root, permit.New(root), saved)
+	id, err := m.CreateIn(root, role)
+	m.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Before a transcript exists, New reconstructs the proc before the
+	// server has had a chance to supply its project-specific callbacks.
+	saved, err = store.OpenSessions(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m = New(root, permit.New(root), saved)
+	defer m.Close()
+	m.RoleLaunch = func(session string, savedRole store.BoardRole, defaults func() string) (RoleLaunch, error) {
+		if session != id || savedRole != role {
+			t.Fatalf("restored %s as %+v", session, savedRole)
+		}
+		return RoleLaunch{SystemFile: "/board/system.md", PluginDir: "/board/plugin"}, nil
+	}
+	p, err := m.procFor(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.roleLaunch, err = p.loadRole()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, resume := range []bool{false, true} {
+		p.resume = resume
+		args := p.args("")
+		for flag, value := range map[string]string{"--append-system-prompt-file": p.roleLaunch.SystemFile, "--plugin-dir": p.roleLaunch.PluginDir} {
+			i := slices.Index(args, flag)
+			if i < 0 || args[i+1] != value {
+				t.Fatalf("resume %v: %v", resume, args)
+			}
+		}
+		if slices.Contains(args, "--append-system-prompt") {
+			t.Fatalf("duplicated defaults: %v", args)
+		}
+	}
+}

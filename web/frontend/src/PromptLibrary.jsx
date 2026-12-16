@@ -25,6 +25,14 @@ function Change({ file }) {
   </details>;
 }
 
+export function TicketPromptPin({ pin }) {
+  if (!pin?.version) return null;
+  return <div className="ticket-prompt-pin">
+    <span><IconLayers size={13} /> Pinned instructions</span>
+    {Object.entries(groups).map(([key, label]) => pin[key] && <span key={key}>{label} <code title={pin[key]}>{pin[key].slice(0, 7)}</code></span>)}
+  </div>;
+}
+
 export function PromptLibrary({ project }) {
   const [library, setLibrary] = useState(null);
   const [source, setSource] = useState({ repo: "", folder: "", ref: "" });
@@ -79,7 +87,7 @@ export function PromptLibrary({ project }) {
   }
 
   return <section className="prompt-library" aria-label="Project prompts and skills">
-    <header className="pl-head"><h2>Prompts &amp; skills</h2><p>Manage the instruction files saved for <strong>{project}</strong>.</p></header>
+    <header className="pl-head"><h2>Prompts &amp; skills</h2><p>Each ticket in <strong>{project}</strong> pins these files when its first role starts. Split tickets inherit their parent’s version.</p></header>
     {!library && !error && <p role="status">Loading saved source…</p>}
     {library && <>
       <form className="pl-panel pl-source" onSubmit={check}>
@@ -122,7 +130,7 @@ export function PromptLibrary({ project }) {
         return <div className="pl-panel pl-saved" key={name}>
           <div className="pl-line"><h4><Icon size={15} />{label}</h4><Commit source={group.source} sha={group.commit} /></div>
           <div className="pl-location">{[group.source.repo, group.source.folder].filter(Boolean).join(" / ")}</div>
-          <details><summary>{fileCount(group.files.length)}</summary><ul>{group.files.map(path => <li key={path}>{path}</li>)}</ul></details>
+          <details><summary>{fileCount(group.files.length)}</summary><ul>{group.files.map(path => <li key={path}>{path}{name === "prompts" && roles[path] && <span className="pl-role">{roles[path]}</span>}</li>)}</ul></details>
         </div>;
       })}
     </section>}

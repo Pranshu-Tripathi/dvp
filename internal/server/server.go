@@ -153,6 +153,12 @@ func Open(dir string, user *store.Prefs, notices *notify.Folder) (*Server, error
 		terms: term.New(repo.Root), stopNotices: func() {}, board: board, stopBoard: func() {},
 	}
 	s.agent.Env = s.boardEnv
+	s.agent.RoleLaunch = s.boardRoleLaunch
+	s.agent.Suggests = PromptSuggestions(user)
+	s.agent.Instructions = AgentInstructions(user, repo.IsGit())
+	s.agent.CloseIdle = CloseIdleAfter(user)
+	s.agent.Unasked = UnaskedEdits(user)
+	s.agent.AutoTitles = AutoTitles(user)
 	if s.drivesBoard() {
 		ctx, cancel := context.WithCancel(context.Background())
 		done := make(chan struct{})
@@ -165,11 +171,6 @@ func Open(dir string, user *store.Prefs, notices *notify.Folder) (*Server, error
 			<-done
 		}
 	}
-	s.agent.Suggests = PromptSuggestions(user)
-	s.agent.Instructions = AgentInstructions(user, repo.IsGit())
-	s.agent.CloseIdle = CloseIdleAfter(user)
-	s.agent.Unasked = UnaskedEdits(user)
-	s.agent.AutoTitles = AutoTitles(user)
 	s.terms.OnFinish(s.terminalFinished)
 	// Before the page can ask, which would open a fresh terminal in their place.
 	s.terms.Restore()
