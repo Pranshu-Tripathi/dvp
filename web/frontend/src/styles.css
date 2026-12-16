@@ -13236,3 +13236,29 @@ a.board-pr:hover {
   gap: 6px;
   padding: 16px 0 14px;
 }
+
+.board-pr-summary {
+  display: block;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--fg-3);
+  overflow-wrap: anywhere;
+}
+
+.board-github {
+  border: 1px solid var(--border-soft);
+  border-radius: var(--r-lg);
+  background: var(--bg-panel);
+  padding: 12px;
+  margin-bottom: 12px;
+  font-size: 13px;
+}
+
+.board-github-title {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 4px;
+  overflow-wrap: anywhere;
+}

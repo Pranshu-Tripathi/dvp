@@ -155,6 +155,13 @@ DV retain their original IDs and worktree paths. Importing only reads Jira.
 
 ## GitHub access on the board
 
+Drag a ticket from **Your review** into **GitHub** or choose **Open pull request**
+to publish without approving a merge. The GitHub column tracks the base,
+checks, review decision and merge blockers. Existing published tickets in
+Your review appear there too. **Approve** still means merge when checks and
+GitHub rules allow. An unapproved PR stays open until you act or merge it
+elsewhere. A closed PR stays visible until reopened or archived.
+
 DV uses `gh` for pull requests and Git for fetching commits and pushing ticket
 branches. If GitHub rejects the SSH key on a fetch or push, DV retries over
 HTTPS using the account signed in to `gh`. The retry uses command-local Git

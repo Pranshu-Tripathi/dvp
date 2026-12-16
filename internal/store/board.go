@@ -22,7 +22,7 @@ type TicketError string
 func (e TicketError) Error() string { return string(e) }
 
 // Stages are a ticket's columns, in order.
-var Stages = []string{"inbox", "scope", "plan", "build", "review", "merged"}
+var Stages = []string{"inbox", "scope", "plan", "build", "review", "github", "merged"}
 
 // TicketPriorities are the ones a ticket can have, "" being normal.
 var TicketPriorities = []string{"urgent", "high", "", "low"}
@@ -33,6 +33,7 @@ var TicketRisks = []string{"high", "", "low"}
 // Ticket is one piece of work on a repository's board. What its agents write -
 // the full ticket and the plan - are Markdown files in its folder, not fields.
 type Ticket struct {
+	GitHub    PRStatus        `json:"github,omitzero"`
 	Discord   *DiscordChannel `json:"discord,omitempty"`
 	PromptPin *PromptPin      `json:"promptPin,omitempty"`
 
@@ -256,6 +257,17 @@ type Finding struct {
 	Fails   int    `json:"fails,omitempty"`   // the rechecks it has failed
 }
 
+// PRStatus is the last GitHub snapshot, independent of the local approval.
+type PRStatus struct {
+	State      string `json:"state"`
+	Base       string `json:"base"`
+	HeadSHA    string `json:"headSha"`
+	Review     string `json:"review"`
+	MergeState string `json:"mergeState"`
+	Conflicts  bool   `json:"conflicts"`
+	Stale      bool   `json:"stale,omitempty"`
+}
+
 type boardDoc struct {
 	Discord map[string][]DiscordMilestone `json:"discord,omitempty"`
 
@@ -330,6 +342,9 @@ func (b *Board) sync() error {
 	}
 	// Agent review was a stage of its own; it is part of Build now.
 	for _, t := range doc.Tickets {
+		if t.Stage == "review" && t.PR != 0 && t.GitHub.State == "" {
+			t.Stage = "github"
+		}
 		for _, s := range []*string{&t.Stage, &t.Started, &t.Reached} {
 			if *s == "agent-review" {
 				*s = "build"

@@ -26,6 +26,7 @@ export const STAGES = [
   ["plan", "Plan"],
   ["build", "Build"],
   ["review", "Your review"],
+  ["github", "GitHub"],
   ["merged", "Merged"],
 ];
 export const LABEL = Object.fromEntries(STAGES);
@@ -92,6 +93,7 @@ export function cardState(t, byId) {
   if (t.ready) return { kind: "needs", text: t.stage === "scope" ? "Ticket ready to approve" : "Plan ready to approve" };
   if (t.blocked?.length) return { kind: "blocked", text: `Waits for ${t.blocked.join(", ")}` };
   if (t.stage === "inbox") return null;
+  if (t.stage === "github") return githubState(t);
   if (t.stage === "review") return t.merging ? { kind: "ci", text: t.risk === "low" ? "Low risk · merges when CI passes" : "Merges when CI passes" } : { kind: "needs", text: "Ready for your review" };
   if (t.stage === "plan" && t.question) return { kind: t.working ? "working" : "idle", text: "The planner has the builder's question" };
   if (t.scopeQuestion) return { kind: "idle", text: t.stage === "plan" ? `${t.parent}'s scoper has the planner's question` : "The scoper has the planner's question" };
@@ -237,6 +239,29 @@ export function StateGlyph({ kind }) {
   if (kind === "blocked") return <IconLock size={11} />;
   if (kind === "split") return <IconBranch size={11} />;
   return <span className={cx("board-dot", kind)} />;
+}
+
+function githubState(t) {
+  const g = t.github || {};
+  if (g.stale) return { kind: "problem", text: "GitHub unavailable · last known status" };
+  if (g.state === "closed") return { kind: "needs", text: "Closed without merging" };
+  if (g.conflicts) return { kind: "problem", text: "Resolve conflicts with " + g.base };
+  if (t.ci === "failing") return { kind: "problem", text: "CI failed" };
+  if (g.review === "changes") return { kind: "needs", text: "Changes requested" };
+  if (g.state === "draft") return { kind: "idle", text: "Draft pull request" };
+  if (g.review === "required") return { kind: "idle", text: "Waiting for review" };
+  if (g.mergeState === "behind") return { kind: "needs", text: "Behind " + g.base };
+  if (g.mergeState === "blocked") return { kind: "blocked", text: "Merge blocked on GitHub" };
+  if (t.merging) return { kind: "ci", text: "Approved · waiting to merge" };
+  if (t.ci === "pending") return { kind: "ci", text: "Waiting for checks" };
+  return { kind: "needs", text: g.mergeState === "clean" ? "Ready to merge" : "Check merge status" };
+}
+
+export function PRSummary({ t }) {
+  const g = t.github || {};
+  const ci = { pending: "CI pending", passing: "CI passed", failing: "CI failed" }[t.ci] || "No checks";
+  const review = { approved: "Approved", changes: "Changes requested", required: "Review required" }[g.review];
+  return <span className="board-pr-summary">{[g.base && "→ " + g.base, ci, review].filter(Boolean).join(" · ")}</span>;
 }
 
 export function PRBadge({ t }) {
@@ -420,7 +445,7 @@ function Card({ t, byId, models, act, onOpen, onMove, dragging, onDrag }) {
     >
       <div className="board-card-top">
         <span className="board-id">
-          {t.parent && <span className="board-parent" title={byId[t.parent]?.title}>{t.parent} › </span>}
+          {t.parent && !t.id.startsWith(t.parent + ".") && <span className="board-parent" title={byId[t.parent]?.title}>{t.parent} › </span>}
           {t.from && <span className="board-parent" title={`A follow-up of ${t.from}: ${byId[t.from]?.title || ""}`}>{t.from} → </span>}
           {t.id}
         </span>
@@ -444,6 +469,7 @@ function Card({ t, byId, models, act, onOpen, onMove, dragging, onDrag }) {
         <StageAge t={t} />
       </div>
       <div className="board-card-title">{t.title}</div>
+      {t.stage === "github" && <PRSummary t={t} />}
       <Labels labels={t.archived ? ["archived", ...(t.labels || [])] : t.labels} />
       {s && !t.archived && (
         <div className={cx("board-state", s.kind)}>
@@ -569,7 +595,7 @@ export default function BoardView({ active, board, load, loadError, openId, onOp
       (!onlyNeeds || needs.includes(t)) &&
       (!labelFilter.length || labelFilter.some((l) => t.labels?.includes(l))) &&
       (!prioFilter.length || prioFilter.includes(t.priority || "")) &&
-      (!q || [t.id, t.jira?.key, t.title, t.request, ...(t.labels || [])].join("\n").toLowerCase().includes(q)),
+      (!q || [t.id, t.jira?.key, t.pr && "#" + t.pr, t.title, t.request, ...(t.labels || [])].join("\n").toLowerCase().includes(q)),
   );
   // Offered once some ticket has one other than normal.
   const prios = PRIORITIES.filter(([k]) => board.tickets.some((t) => (t.priority || "") === k && !t.archived));
@@ -881,6 +907,7 @@ export const STAGE_VIEW = {
   // From Build on, the code: what is being built, then reviewed.
   build: ["code", "builder"],
   review: ["code", "builder"],
+  github: ["code", "builder"],
   merged: ["code", "builder"],
 };
 export const ROLE_NAME = { scope: "Scoper", planner: "Planner", "plan-reviewer": "Plan reviewer", builder: "Builder", reviewer: "Reviewer" };
@@ -901,7 +928,7 @@ export function stageAgents(t, stage) {
     add("planner", s.planner);
     const rounds = newest([...(t.earlierPlanReviews || []).map((r) => r.session), t.planReview?.session || s["plan-reviewer"]], "Round");
     add("plan-reviewer", rounds[0]?.sid, rounds);
-  } else if (["build", "review", "merged"].includes(stage)) {
+  } else if (["build", "review", "github", "merged"].includes(stage)) {
     add("builder", s.builder);
     // Each round's reviewers, one a focus, the lead first; newest round first.
     const rounds = (t.rounds || [])
@@ -1065,7 +1092,7 @@ function TicketModal({ id, summary, reload, byId, known, drives, models, session
   }, [t.askingSession, t.askingStage]);
   const shown = canView(t, view) ? view : t.stage;
   const agents = stageAgents(t, shown);
-  const open = !!t.askingSession || (panes[shown] ?? !(shown === "review" || shown === "merged" || !agents.length));
+  const open = !!t.askingSession || (panes[shown] ?? !(shown === "review" || shown === "github" || shown === "merged" || !agents.length));
   const setPaneOpen = (on) => setPanes((p) => ({ ...p, [shown]: on }));
   const choose = (sid) => {
     setChosen(sid);
@@ -1754,6 +1781,15 @@ function CodeTab({ t, remote, docs, versions, changes, commits, models, drives, 
   const focus = guide && step != null ? guide.steps[step] : null;
   return (
     <div className="board-doc">
+      {!!t.pr && t.stage !== "merged" && (
+        <section className="board-github">
+          <div className="board-github-title">
+            <PRBadge t={t} />
+            <strong>{githubState(t).text}</strong>
+          </div>
+          <PRSummary t={t} />
+        </section>
+      )}
       <Review t={t} models={models} drives={drives} act={act} onSession={onSession} />
       {remote && <PullRequest t={t} text={docs?.pr || ""} versions={versions?.pr} drives={drives} act={act} onOpenFile={onOpenFile} />}
       {guide ? (
@@ -2003,7 +2039,7 @@ export function Guide({ t, guide, step, onStep, onCode }) {
 // the agent review has settled: rounds settle without one.
 function AskGuide({ t, drives, act }) {
   const round = t.rounds?.[t.rounds.length - 1];
-  if (!drives || t.archived || t.stage !== "review" || round?.phase !== "done" || !t.sessions?.reviewer) return null;
+  if (!drives || t.archived || !["review", "github"].includes(t.stage) || round?.phase !== "done" || !t.sessions?.reviewer) return null;
   return (
     <section className="guide folded">
       <header className="guide-head">
@@ -2727,7 +2763,7 @@ function CodeChanges({ t, range, commits, focus, returned, drives, act, onOpenFi
         )
         .then(loadThreads),
     );
-  const canSend = drives && !t.archived && !!t.sessions?.builder && ["build", "review"].includes(t.stage);
+  const canSend = drives && !t.archived && !!t.sessions?.builder && ["build", "review", "github"].includes(t.stage);
   // Told to the ticket, whose foot offers them in place of approving.
   const { tell, sent } = useContext(PendingCode) || {};
   const sendNow = useRef(send);
@@ -3226,6 +3262,7 @@ export function Foot({ t, remote, drives, models, onMove, act, codePending, onSe
       if (t.sliced && !t.sessions?.builder) hint = "Its slices are built one by one, a ticket each; it opens one pull request once they are all in.";
       else buttons = [back("plan"), reviewing(t) && to("review", "Skip to your review")].filter(Boolean);
       break;
+    case "github":
     case "review": {
       if (t.merging) hint = "Merges once CI passes.";
       else if (t.suggestions?.length) hint = `${t.suggestions.length} suggested follow-up${t.suggestions.length === 1 ? "" : "s"} undecided`;
@@ -3257,7 +3294,7 @@ export function Foot({ t, remote, drives, models, onMove, act, codePending, onSe
             {working("publish", "Open pull request", "Opening the pull request…")}
           </button>
         ),
-        !t.merging && (
+        !t.merging && t.github?.state !== "closed" && (
           <button
             key="approve"
             className={unsent ? "btn" : "primary"}
