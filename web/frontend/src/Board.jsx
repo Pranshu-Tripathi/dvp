@@ -1,4 +1,5 @@
 import { createContext, Fragment, useCallback, useContext, useEffect, useId, useMemo, useRef, useState } from "react";
+import { TicketStack, StackPicker } from "./TicketStack.jsx";
 import { GitHubActions } from "./GitHubActions.jsx";
 import { TicketDiscord } from "./TicketDiscord.jsx";
 import { TicketPromptPin } from "./PromptLibrary.jsx";
@@ -94,6 +95,11 @@ export function cardState(t, byId) {
   if (t.ready) return { kind: "needs", text: t.stage === "scope" ? "Ticket ready to approve" : "Plan ready to approve" };
   if (t.blocked?.length) return { kind: "blocked", text: `Waits for ${t.blocked.join(", ")}` };
   if (t.stage === "inbox") return null;
+  if (t.stackOn && ["review", "github"].includes(t.stage)) {
+    const parent = byId[t.stackOn];
+    if (parent?.stage === "merged") return { kind: "needs", text: "Parent merged · restack and retarget" };
+    if (parent?.github?.headSha && parent.github.headSha !== t.base) return { kind: "needs", text: "Parent changed · restack" };
+  }
   if (t.stage === "github") return githubState(t);
   if (t.stage === "review") return t.merging ? { kind: "ci", text: t.risk === "low" ? "Low risk · merges when CI passes" : "Merges when CI passes" } : { kind: "needs", text: "Ready for your review" };
   if (t.stage === "plan" && t.question) return { kind: t.working ? "working" : "idle", text: "The planner has the builder's question" };
@@ -470,6 +476,7 @@ function Card({ t, byId, models, act, onOpen, onMove, dragging, onDrag }) {
         <StageAge t={t} />
       </div>
       <div className="board-card-title">{t.title}</div>
+      {t.stackOn && <span className="board-pr-summary">↳ Stacked on {t.stackOn}</span>}
       {t.stage === "github" && <PRSummary t={t} />}
       <Labels labels={t.archived ? ["archived", ...(t.labels || [])] : t.labels} />
       {s && !t.archived && (
@@ -713,6 +720,7 @@ export default function BoardView({ active, board, load, loadError, openId, onOp
       </div>
       {adding && (
         <NewTicket
+          tickets={board.tickets}
           start={adding}
           known={known}
           models={models}
@@ -763,7 +771,8 @@ export default function BoardView({ active, board, load, loadError, openId, onOp
   );
 }
 
-export function NewTicket({ start = "inbox", known, models, picks, onClose, onCreate }) {
+export function NewTicket({ start = "inbox", known, models, picks, onClose, onCreate, tickets = [] }) {
+  const [stackOn, setStackOn] = useState("");
   const [title, setTitle] = useState("");
   const [request, setRequest] = useState("");
   const [labels, setLabels] = useState([]);
@@ -778,7 +787,7 @@ export function NewTicket({ start = "inbox", known, models, picks, onClose, onCr
     if (!title.trim() || busy) return;
     setBusy(true);
     const pick = role && picked[role] && { role, ...picked[role] };
-    onCreate({ title, request, labels, priority, stage, images, pick }).catch((e) => (setError(e.message), setBusy(false)));
+    onCreate({ title, request, labels, priority, stage, images, pick, stackOn }).catch((e) => (setError(e.message), setBusy(false)));
   };
   const take = (files) =>
     files.length &&
@@ -828,6 +837,7 @@ export function NewTicket({ start = "inbox", known, models, picks, onClose, onCr
           ))}
         </div>
       </div>
+      <StackPicker tickets={tickets} value={stackOn} onChange={setStackOn} />
       <div className="board-field">
         <span>Starts in</span>
         <div className="board-chips">
@@ -1176,6 +1186,7 @@ function TicketModal({ id, summary, reload, byId, known, drives, models, session
         {drives && <PriorityPick t={t} act={act} />}
         {drives && !inbox && <RiskPick t={t} act={act} />}
         <LabelEditor labels={t.labels} known={known} onChange={(labels) => act(api.patchTicket(t.id, { labels }))} />
+        <TicketStack t={t} byId={byId} onOpen={onOpenTicket} drives={drives} act={act} />
         <Related t={t} byId={byId} onOpen={onOpenTicket} onWaits={drives && !t.archived ? (after) => act(api.patchTicket(t.id, { after })) : undefined} />
       </div>
       <TicketDiscord ticket={summary} drives={drives} reload={reload} />
@@ -3281,6 +3292,7 @@ export function Foot({ t, remote, drives, models, onMove, act, codePending, onSe
       // A slice merges into its parent's branch, with no pull request of its own.
       const opening = remote && !t.pr && !t.slice;
       const approve = t.slice ? `Approve: merge into ${t.parent}` : opening ? "Approve: open it, merge when CI passes" : "Approve, merge when CI passes";
+      if (t.stackOn) hint = "Merge the parent first, then restack this ticket.";
       const approving = t.slice ? "Merging…" : opening ? "Opening the pull request…" : "Approving…";
       // Nothing is published until you say so: open it for others to see, or approve and it opens on the way to merging.
       buttons = [
@@ -3296,7 +3308,7 @@ export function Foot({ t, remote, drives, models, onMove, act, codePending, onSe
             {working("publish", "Open pull request", "Opening the pull request…")}
           </button>
         ),
-        !t.merging && t.github?.state !== "closed" && (
+        !t.stackOn && !t.merging && t.github?.state !== "closed" && (
           <button
             key="approve"
             className={unsent ? "btn" : "primary"}

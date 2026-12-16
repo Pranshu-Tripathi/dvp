@@ -13294,3 +13294,51 @@ a.board-pr:hover {
   max-height: 200px;
   overflow: auto;
 }
+
+.board-stack-picker,
+.board-stack {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+  min-width: 0;
+  max-width: 100%;
+  font-size: var(--fs-sm);
+  overflow-wrap: anywhere;
+}
+
+.board-stack-picker select {
+  max-width: min(100%, 320px);
+  min-width: 0;
+  background: var(--bg-panel);
+  color: inherit;
+  border: 1px solid var(--border-soft);
+  border-radius: var(--r-sm);
+  padding: 5px;
+}
+
+.board-stack {
+  flex-basis: 100%;
+  max-height: 150px;
+  overflow: auto;
+}
+
+.board-stack details {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.board-stack summary { cursor: pointer; }
+.board-stack details button {
+  display: block;
+  max-width: 100%;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow: hidden;
+  text-align: start;
+  padding-block: 3px;
+  color: var(--fg-2);
+}
+.board-stack details button:disabled { font-weight: 600; opacity: 1; }
+.board-stack details button:hover:enabled { text-decoration: underline; }
+.board-stack > .btn { max-width: 100%; height: auto; white-space: normal; }

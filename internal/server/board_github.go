@@ -58,7 +58,8 @@ func (s *Server) prAction(id string, req prAction) (store.Ticket, error) {
 	if err != nil {
 		return t, err
 	}
-	if t.Archived || t.Stage != "github" || t.PR == 0 || t.Worktree == "" {
+	stack := req.Action == "restack" && t.StackOn != "" && atReview(t)
+	if t.Archived || (!stack && (t.Stage != "github" || t.PR == 0)) || t.Worktree == "" {
 		return t, store.TicketError("open an active ticket in GitHub first")
 	}
 	if req.Action == "cancel" {
@@ -72,6 +73,9 @@ func (s *Server) prAction(id string, req prAction) (store.Ticket, error) {
 			return t, store.TicketError("wait for the builder to finish")
 		}
 	}
+	if stack {
+		return s.restack(t, req)
+	}
 	pr, err := s.repo.ViewPR(t.PR)
 	if err != nil {
 		return t, err
@@ -81,6 +85,9 @@ func (s *Server) prAction(id string, req prAction) (store.Ticket, error) {
 	}
 	switch req.Action {
 	case "rebase", "merge-base":
+		if t.StackOn != "" {
+			return t, store.TicketError("restack a child against its parent instead")
+		}
 		wt, err := gitx.Open(t.Worktree)
 		if err != nil {
 			return t, err

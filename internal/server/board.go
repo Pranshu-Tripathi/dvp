@@ -243,7 +243,7 @@ func waitsOn(t store.Ticket, byID map[string]*store.Ticket) []string {
 			out = append(out, a)
 		}
 	}
-	if p := byID[t.From]; t.Stage == "inbox" && p != nil && p.Stage != "merged" && !p.Archived && !slices.Contains(out, p.ID) {
+	if p := byID[t.From]; t.From != t.StackOn && t.Stage == "inbox" && p != nil && p.Stage != "merged" && !p.Archived && !slices.Contains(out, p.ID) {
 		out = append(out, p.ID)
 	}
 	return out
@@ -524,6 +524,7 @@ func (s *Server) handleTicket(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleAddTicket(w http.ResponseWriter, r *http.Request) {
 	var req struct {
+		StackOn  string   `json:"stackOn"`
 		Title    string   `json:"title"`
 		Request  string   `json:"request"`
 		Labels   []string `json:"labels"`
@@ -535,7 +536,7 @@ func (s *Server) handleAddTicket(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
-	t, err := s.board.Add(store.Ticket{Title: req.Title, Request: req.Request, Labels: req.Labels, Priority: req.Priority, After: req.After})
+	t, err := s.board.Add(store.Ticket{StackOn: req.StackOn, Title: req.Title, Request: req.Request, Labels: req.Labels, Priority: req.Priority, After: req.After})
 	if err != nil {
 		writeErr(w, ticketStatus(err), err)
 		return
@@ -551,6 +552,7 @@ func (s *Server) handleAddTicket(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handlePatchTicket(w http.ResponseWriter, r *http.Request) {
 	var p struct {
+		StackOn  *string   `json:"stackOn"`
 		Title    *string   `json:"title"`
 		Request  *string   `json:"request"`
 		Labels   *[]string `json:"labels"`
@@ -581,6 +583,12 @@ func (s *Server) handlePatchTicket(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	t, err := s.board.Update(r.PathValue("id"), func(t *store.Ticket) error {
+		if p.StackOn != nil {
+			if t.Stage != "inbox" || t.Branch != "" || t.PR != 0 {
+				return store.TicketError("choose a stack before starting the ticket")
+			}
+			t.StackOn = *p.StackOn
+		}
 		if p.Title != nil {
 			t.Title = *p.Title
 		}
@@ -633,7 +641,15 @@ func (s *Server) handlePatchTicket(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleDeleteTicket(w http.ResponseWriter, r *http.Request) {
+	s.boardMu.Lock()
+	defer s.boardMu.Unlock()
 	id := r.PathValue("id")
+	for _, child := range s.board.List() {
+		if child.StackOn == id {
+			writeErr(w, http.StatusConflict, store.TicketError("retarget "+child.ID+" before deleting its stack base"))
+			return
+		}
+	}
 	t, err := s.board.Get(id)
 	if err == nil && t.Worktree != "" {
 		err = s.repo.RemoveWorktree(t.Worktree, t.Branch)
@@ -1002,7 +1018,7 @@ func (s *Server) handleRunRound(w http.ResponseWriter, r *http.Request) {
 	if err == nil {
 		var conflicts bool
 		if t, conflicts, err = s.beginRound(t); conflicts && err == nil {
-			err = s.tell(t, roleBuilder, roundConflictPrompt(s.baseRef(false)))
+			err = s.tell(t, roleBuilder, roundConflictPrompt(s.baseOf(t)))
 		}
 	}
 	if err != nil {
@@ -1054,6 +1070,14 @@ func (s *Server) moveTicketLocked(id, stage, note string) (store.Ticket, error) 
 	// What the reader approves is the branch as it came to them. A builder
 	// that changed it since, without handing it on, has its changes reviewed
 	// first; work it hasn't committed isn't approvable at all.
+	if t.StackOn != "" && stage == "merged" {
+		return t, store.TicketError("merge the parent first, then restack and retarget this ticket")
+	}
+	if t.StackOn != "" && t.Branch == "" && t.Stage == "inbox" && stage != "github" {
+		if t, err = s.ensureWorktree(t); err != nil {
+			return t, err
+		}
+	}
 	if stage == "github" {
 		if t.Stage != "review" || t.Worktree == "" || t.Slice != 0 || s.repo.Origin() == nil || t.Nothing != nil {
 			return t, store.TicketError("publish a reviewed ticket with a remote branch from Your review")
@@ -1185,7 +1209,7 @@ func (s *Server) enter(t store.Ticket, from, note string) (store.Ticket, error) 
 			err = s.tell(t, roleScope, told("The reader sent the ticket back to you. Change it as they ask, save it, and run `dv ticket ready` again."+news))
 		} else {
 			doc, _ := s.board.Doc(t.ID, "ticket")
-			t, err = s.startRole(t, roleScope, t.Worktree, told(scopePrompt(t, s.baseRef(false), doc)+s.originNote(t)+news))
+			t, err = s.startRole(t, roleScope, t.Worktree, told(scopePrompt(t, s.baseOf(t), doc)+s.originNote(t)+news))
 		}
 	case "plan":
 		if back && t.Sessions[rolePlanner] != "" {
@@ -1221,11 +1245,11 @@ func (s *Server) enter(t store.Ticket, from, note string) (store.Ticket, error) 
 // that its worktree, cut from trunk, lacks that ticket's changes.
 func (s *Server) originNote(t store.Ticket) string {
 	o, err := s.board.Get(t.From)
-	if t.From == "" || err != nil || o.Stage == "merged" || o.Branch == "" {
+	if t.From == "" || t.From == t.StackOn || err != nil || o.Stage == "merged" || o.Branch == "" {
 		return ""
 	}
 	return fmt.Sprintf("\n\nThis follows up %s, %q, which isn't merged: the reader started it anyway, so your worktree, cut from trunk, doesn't have its changes. See them with `git diff %s...%s`, and don't take today's code as how things will be once it lands.",
-		o.ID, o.Title, s.baseRef(false), o.Branch)
+		o.ID, o.Title, s.baseOf(t), o.Branch)
 }
 
 func (s *Server) planPromptFor(t store.Ticket) string {
@@ -1236,7 +1260,7 @@ func (s *Server) planPromptFor(t store.Ticket) string {
 		parent, _ = s.board.Doc(t.Parent, "ticket")
 	}
 	_, scoped := s.scoperOf(t)
-	return planPrompt(t, s.baseRef(false), parent, ticket, plan, scoped)
+	return planPrompt(t, s.baseOf(t), parent, ticket, plan, scoped)
 }
 
 // startRole starts a fresh session for the ticket's role, working in cwd, and
@@ -1428,6 +1452,17 @@ func (s *Server) ensureWorktree(t store.Ticket) (store.Ticket, error) {
 	branch := cmp.Or(t.Branch, strings.ToLower(t.ID)+"-"+slug)
 	path := filepath.Join(s.repo.Root, ".dv", "worktrees", t.ID)
 	base := s.baseRef(true)
+	if t.StackOn != "" {
+		if t.Branch != "" && t.Base != "" {
+			base = t.Base
+		} else {
+			var err error
+			base, err = s.stackStart(t)
+			if err != nil {
+				return t, err
+			}
+		}
+	}
 	if p, ok := s.sliceParent(t); ok {
 		base = p.Branch
 	}
@@ -1441,7 +1476,11 @@ func (s *Server) ensureWorktree(t store.Ticket) (store.Ticket, error) {
 	return s.board.Update(t.ID, func(x *store.Ticket) error {
 		x.Worktree, x.Branch = path, branch
 		// A part keeps its parent's, which its ticket was written against.
-		x.Base = cmp.Or(x.Base, tip)
+		if x.StackOn != "" {
+			x.Base = tip
+		} else {
+			x.Base = cmp.Or(x.Base, tip)
+		}
 		return nil
 	})
 }
@@ -1456,7 +1495,10 @@ func (s *Server) catchUp(t store.Ticket, approved bool) (store.Ticket, bool, err
 	if t.Worktree == "" || s.repo.Origin() == nil {
 		return t, false, nil
 	}
-	trunk := s.baseRef(true)
+	trunk, err := s.updateBase(t)
+	if err != nil {
+		return t, false, err
+	}
 	behind, since, err := gitx.Behind(t.Worktree, trunk)
 	if err != nil || !behind {
 		return t, false, err
@@ -1496,10 +1538,13 @@ func (s *Server) catchUp(t store.Ticket, approved bool) (store.Ticket, bool, err
 // nothing did. conflicts is a merge undone, someone's to resolve.
 func (s *Server) refresh(t store.Ticket) (_ store.Ticket, news string, conflicts bool, err error) {
 	// A slice builds on its parent's branch, which keeps up with the trunk.
-	if t.Worktree == "" || t.Slice > 0 {
+	if t.Worktree == "" || t.Slice > 0 || t.StackOn != "" {
 		return t, "", false, nil
 	}
-	trunk := s.baseRef(true)
+	trunk, err := s.updateBase(t)
+	if err != nil {
+		return t, "", false, err
+	}
 	from, to, clean, err := gitx.Refresh(t.Worktree, trunk)
 	if err != nil {
 		err = fmt.Errorf("could not bring its worktree up to %s: %w", trunk, err)
@@ -1539,7 +1584,7 @@ func (s *Server) refresh(t store.Ticket) (_ store.Ticket, news string, conflicts
 // told, or how to bring the trunk in itself.
 func (s *Server) startNews(t store.Ticket, role string) (store.Ticket, string) {
 	t, news, conflicts, err := s.refresh(t)
-	trunk := s.baseRef(false)
+	trunk := s.baseOf(t)
 	switch {
 	case err != nil || conflicts:
 		return t, fmt.Sprintf("\n\nYour worktree is behind %[1]s and dv couldn't bring it up to date. Before anything else, run `git merge %[1]s`, resolving any conflict keeping what both sides meant, and commit the merge.", trunk)
@@ -1559,7 +1604,7 @@ func (s *Server) beginRound(t store.Ticket) (store.Ticket, bool, error) {
 	t, news, conflicts, err := s.refresh(t)
 	if conflicts {
 		t, err = s.board.Update(t.ID, func(x *store.Ticket) error {
-			x.Stage, x.Ready, x.Status = "build", false, "Bringing in "+s.baseRef(false)+": its conflicts are the builder's"
+			x.Stage, x.Ready, x.Status = "build", false, "Bringing in "+s.baseOf(t)+": its conflicts are the builder's"
 			return nil
 		})
 		return t, true, err
@@ -1611,7 +1656,7 @@ func (s *Server) startRound(t store.Ticket, news string) (store.Ticket, error) {
 		role := reviewerRole(f, i == 0)
 		var prompt string
 		if kind == "main" {
-			prompt = catchUpPrompt(t, s.baseRef(false))
+			prompt = catchUpPrompt(t, s.baseOf(t))
 		} else {
 			others := slices.DeleteFunc(slices.Clone(focuses), func(o string) bool { return o == f })
 			prompt = reviewPrompt(t, s.baseOf(t), f, others, i == 0) + news
@@ -1639,9 +1684,18 @@ func (s *Server) publish(t store.Ticket) (store.Ticket, error) {
 	if t.Worktree == "" || s.repo.Origin() == nil {
 		return t, nil
 	}
+	target := cmp.Or(s.repo.DefaultBranch(), "main")
+	if t.StackOn != "" && t.PR == 0 {
+		p, err := s.board.Get(t.StackOn)
+		if err != nil || p.Stage == "merged" || p.GitHub.State == "closed" {
+			return t, store.TicketError("restack onto an open target before publishing")
+		}
+		target = p.Branch
+	}
 	if err := gitx.Push(t.Worktree, t.Branch); err != nil {
 		return t, fmt.Errorf("could not push %s: %w", t.Branch, err)
 	}
+	head := s.headOf(t)
 	t, err := s.board.Update(t.ID, func(x *store.Ticket) error { x.PushedAt = time.Now().UTC(); return nil })
 	if err != nil {
 		return t, err
@@ -1652,7 +1706,7 @@ func (s *Server) publish(t store.Ticket) (store.Ticket, error) {
 				x.Stage = "github"
 			}
 			x.CI = "pending"
-			x.GitHub = store.PRStatus{State: "open", Base: x.GitHub.Base}
+			x.GitHub = store.PRStatus{State: "open", Base: x.GitHub.Base, HeadSHA: head}
 			return nil
 		})
 	}
@@ -1663,13 +1717,13 @@ func (s *Server) publish(t store.Ticket) (store.Ticket, error) {
 		ticket, _ := s.board.Doc(t.ID, "ticket")
 		body = cmpOrStr(ticket, t.Request)
 	}
-	n, url, err := s.repo.CreatePR(t.Branch, cmp.Or(s.repo.DefaultBranch(), "main"), cmp.Or(t.PRTitle, t.Title), strings.TrimSpace(body))
+	n, url, err := s.repo.CreatePR(t.Branch, target, cmp.Or(t.PRTitle, t.Title), strings.TrimSpace(body))
 	if err != nil {
 		return t, fmt.Errorf("could not open its pull request: %w", err)
 	}
 	return s.board.Update(t.ID, func(x *store.Ticket) error {
 		x.PR, x.PRURL, x.CI = n, url, "pending"
-		x.GitHub = store.PRStatus{State: "open", Base: s.repo.DefaultBranch()}
+		x.GitHub = store.PRStatus{State: "open", Base: target, HeadSHA: head}
 		if x.Stage == "review" {
 			x.Stage = "github"
 		}
@@ -1862,7 +1916,7 @@ func (s *Server) report(id string, rep agentReport) (string, error) {
 			return "", store.TicketError("only the scoper splits a ticket into parts; file separate work with `dv ticket file`")
 		}
 		// The scoper wrote it, so it is the part's ticket; nobody requested it in words of their own.
-		c, err := s.board.Add(store.Ticket{Title: arg, Parent: id, After: rep.After, Labels: t.Labels, Base: t.Base, Stage: "plan", Started: "plan"})
+		c, err := s.board.Add(store.Ticket{Title: arg, Parent: id, StackOn: t.StackOn, After: rep.After, Labels: t.Labels, Base: t.Base, Stage: "plan", Started: "plan"})
 		if err != nil {
 			return "", err
 		}
@@ -2117,7 +2171,7 @@ func (s *Server) settle(t store.Ticket, guide bool) (string, error) {
 			resumed = len(round.Findings) == 0
 			x.Merging, x.FixingCI = resumed, false
 		// Low risk, where the reader allows it, before they ever sent it back.
-		case x.Risk == "low" && autoLow && x.ReviewedAt == "" && round.Kind == "" && x.Slice == 0:
+		case x.Risk == "low" && autoLow && x.ReviewedAt == "" && round.Kind == "" && x.Slice == 0 && x.StackOn == "":
 			resumed, lowRisk = true, true
 			x.Merging, x.CIFixes = true, 0
 			x.Status = "Low risk: merges on its own once CI passes"
@@ -2243,7 +2297,7 @@ func (s *Server) ready(t store.Ticket, role, summary string) (string, error) {
 			return "", err
 		}
 		if conflicts {
-			return roundConflictPrompt(s.baseRef(false)), nil
+			return roundConflictPrompt(s.baseOf(t)), nil
 		}
 		return "A reviewer has it now. Its findings will come to you.", nil
 	}
@@ -2274,7 +2328,7 @@ func (s *Server) reviewUnseen(t store.Ticket) (store.Ticket, error) {
 	}
 	t, conflicts, err := s.beginRound(t)
 	if conflicts && err == nil {
-		err = s.tell(t, roleBuilder, roundConflictPrompt(s.baseRef(false)))
+		err = s.tell(t, roleBuilder, roundConflictPrompt(s.baseOf(t)))
 	}
 	return t, err
 }
@@ -2353,7 +2407,7 @@ func (s *Server) startPlanReview(t store.Ticket, summary string) (string, error)
 	if t.Parent != "" {
 		parent, _ = s.board.Doc(t.Parent, "ticket")
 	}
-	if t, err = s.startRole(t, rolePlanReviewer, t.Worktree, planReviewPrompt(t, s.baseRef(false), parent, ticket, plan)); err != nil {
+	if t, err = s.startRole(t, rolePlanReviewer, t.Worktree, planReviewPrompt(t, s.baseOf(t), parent, ticket, plan)); err != nil {
 		return "", err
 	}
 	_, err = s.board.Update(t.ID, func(x *store.Ticket) error {
@@ -2601,7 +2655,7 @@ func (s *Server) roundReady(t store.Ticket, role string) (string, error) {
 		case "settled":
 			return s.settle(t, false)
 		}
-		prompt := guideUpdatePrompt(s.baseRef(false), old)
+		prompt := guideUpdatePrompt(s.baseOf(t), old)
 		if role == roleReviewer {
 			return prompt, nil
 		}
@@ -2772,7 +2826,7 @@ func (s *Server) showTicket(id string, args []string) (string, error) {
 	if which == "" {
 		fmt.Fprintf(&b, "%s: %s\nStage: %s\n", t.ID, t.Title, t.Stage)
 		if t.Branch != "" {
-			fmt.Fprintf(&b, "Branch: %s, from %s, checked out in %s\n", t.Branch, s.baseRef(false), t.Worktree)
+			fmt.Fprintf(&b, "Branch: %s, from %s, checked out in %s\n", t.Branch, s.baseOf(t), t.Worktree)
 		}
 		// A part made before its request was left empty holds its ticket there.
 		if t.Request != "" && t.Parent == "" {
@@ -3024,7 +3078,7 @@ func (s *Server) followPRs() {
 		fixCI := false
 		s.boardMu.Lock()
 		t, err = s.board.Update(t.ID, func(x *store.Ticket) error {
-			if x.Archived || x.Stage == "merged" || x.PR != t.PR || !x.PushedAt.Equal(t.PushedAt) {
+			if x.Archived || x.Stage == "merged" || x.PR != t.PR || x.StackOn != t.StackOn || x.GitHub.HeadSHA != t.GitHub.HeadSHA || !x.PushedAt.Equal(t.PushedAt) {
 				return store.TicketError("ticket changed during GitHub refresh")
 			}
 			x.GitHub = store.PRStatus{State: pr.State, Base: pr.Base, HeadSHA: pr.HeadSHA, Review: pr.Review, MergeState: pr.MergeState, Conflicts: pr.Conflicts}
@@ -3036,6 +3090,9 @@ func (s *Server) followPRs() {
 			if pr.State == "closed" {
 				x.Merging = false
 				return nil
+			}
+			if x.StackOn != "" {
+				x.Merging = false
 			}
 			if x.Merging && pr.HeadSHA != "" && x.HandedAt != "" && pr.HeadSHA != x.HandedAt {
 				x.Merging, x.Problem = false, "PR head changed since review. Check the new commits before approving."

@@ -63,6 +63,15 @@ func (s *Server) baseOf(t store.Ticket) string {
 	if p, ok := s.sliceParent(t); ok && p.Branch != "" {
 		return p.Branch
 	}
+	if t.StackOn != "" && t.Base != "" {
+		return t.Base
+	}
+	if t.PR != 0 && t.GitHub.Base != "" && t.GitHub.Base != s.repo.DefaultBranch() {
+		ref := "refs/remotes/origin/" + t.GitHub.Base
+		if s.repo.RefExists(ref) {
+			return ref
+		}
+	}
 	return s.baseRef(false)
 }
 
@@ -186,7 +195,7 @@ func (s *Server) startSlices(views []ticketView) {
 		if done {
 			t, err := s.board.Update(v.ID, func(x *store.Ticket) error { x.Status = "Bringing the slices together"; return nil })
 			if err == nil {
-				_, err = s.startRole(t, roleBuilder, t.Worktree, integrationPrompt(t, len(v.Children), s.baseRef(false)))
+				_, err = s.startRole(t, roleBuilder, t.Worktree, integrationPrompt(t, len(v.Children), s.baseOf(t)))
 			}
 			if err != nil {
 				s.board.Update(v.ID, func(x *store.Ticket) error { x.Problem = err.Error(); return nil })

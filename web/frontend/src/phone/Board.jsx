@@ -2,6 +2,7 @@
 // ticket's screen over it. A ticket's agents are talked to in the session
 // screen, as any session is.
 import { useCallback, useMemo, useState } from "react";
+import { TicketStack } from "../TicketStack.jsx";
 import { TicketDiscord } from "../TicketDiscord.jsx";
 import { TicketPromptPin } from "../PromptLibrary.jsx";
 import { JiraImportButton, JiraLink } from "../JiraImport.jsx";
@@ -75,6 +76,7 @@ export default function PhoneBoard({ shown, models, onOpenSession, onOpenFile })
           <StageAge t={t} />
         </span>
         <span className="p-ticket-title">{t.title}</span>
+        {t.stackOn && <span className="board-pr-summary">↳ Stacked on {t.stackOn}</span>}
         {t.stage === "github" && <PRSummary t={t} />}
         {s && !t.archived && (
           <span className={cx("board-state", s.kind)}>
@@ -124,6 +126,7 @@ export default function PhoneBoard({ shown, models, onOpenSession, onOpenFile })
 
       {adding && (
         <NewTicket
+          tickets={board.tickets}
           known={known}
           models={models}
           picks={board.picks}
@@ -204,6 +207,7 @@ function TicketScreen({ id, summary, reload, byId, known, drives, models, onBack
         <div className="p-ticket-labels">
           <JiraLink source={t.jira} ticketId={t.id} />
           <LabelEditor labels={t.labels} known={known} onChange={(labels) => act(api.patchTicket(t.id, { labels }))} />
+          <TicketStack t={t} byId={byId} onOpen={onOpenTicket} drives={drives} act={act} />
           <Related t={t} byId={byId} onOpen={onOpenTicket} onWaits={drives && !t.archived ? (after) => act(api.patchTicket(t.id, { after })) : undefined} />
         </div>
         <TicketDiscord ticket={summary} drives={drives} reload={reload} />

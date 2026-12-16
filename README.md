@@ -180,6 +180,23 @@ Run `gh auth status --hostname github.com` as the user who starts the hub to
 check the active account. It needs read access to fetch the repository and
 write access to publish a ticket branch.
 
+## Stacked pull requests
+
+Choose **Stack on** in New ticket or in an unstarted Inbox ticket. The
+parent needs an open PR on this board. Starting the child uses the published
+parent branch and pins that commit for the diff and agent reviews. Opening
+the child PR targets the parent branch. Unlike **Waits for**, this lets
+you start work immediately.
+
+Open a ticket to see its PR stack and jump between levels. When the parent
+changes, use **Restack** in Your review or GitHub. DV replays the child
+commits above the saved base. An unpublished child stays local. A published
+child pushes with a lease. Merge the bottom PR first, then use **Restack
+and retarget** on its direct children to move them to the merged PR's base.
+Repeat up the stack, one ticket per confirmation. DV disables merge approval
+for a stacked child until retargeted. If GitHub rejects a retarget after a
+push, the ticket retains the stack link so you can retry.
+
 ## Project prompts and skills
 
 In the main checkout’s **Settings → Prompts & skills**, enter a GitHub repository,

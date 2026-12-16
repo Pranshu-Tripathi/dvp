@@ -695,6 +695,7 @@ func TestPartsProductQuestionGoesToItsParentsScoper(t *testing.T) {
 }
 
 func TestBuilderWritesThePullRequestAndNothingIsPublishedOnHandOver(t *testing.T) {
+	onlyGit(t)
 	s := boardServer(t)
 	tk, _ := s.board.Add(store.Ticket{Title: "Greet in other languages", Stage: "build", Started: "plan"})
 	s.board.Update(tk.ID, func(x *store.Ticket) error { x.Sessions = map[string]string{roleBuilder: builderID}; return nil })
@@ -993,6 +994,7 @@ func TestGoToFileAndSearchLookInATicketsWorktree(t *testing.T) {
 }
 
 func TestAFollowUpWaitsInTheInboxUntilItsOriginMerges(t *testing.T) {
+	onlyGit(t)
 	s := boardServer(t)
 	origin, _ := s.board.Add(store.Ticket{Title: "Speed up uploads"})
 	s.board.Update(origin.ID, func(x *store.Ticket) error { x.Stage, x.Branch = "build", "speed-up-uploads"; return nil })
@@ -1642,6 +1644,7 @@ func TestGitHubStageMonitorsWithoutApproving(t *testing.T) {
 }
 
 func TestGitHubStageRequiresReviewedWork(t *testing.T) {
+	onlyGit(t)
 	s := boardServer(t)
 	tk, _ := s.board.Add(store.Ticket{Title: "unstarted"})
 	if _, err := s.moveTicket(tk.ID, "github", ""); err == nil {
