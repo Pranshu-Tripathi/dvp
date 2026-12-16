@@ -324,6 +324,8 @@ func (s *Server) Handler(base string) http.Handler {
 
 	mux.HandleFunc("GET /api/board", Guarded(s.handleBoard))
 	mux.HandleFunc("POST /api/board", Guarded(s.handleAddTicket))
+	mux.HandleFunc("POST /api/jira/preview", Guarded(s.handleJiraPreview))
+	mux.HandleFunc("POST /api/jira/import", Guarded(s.handleJiraImport))
 	mux.HandleFunc("GET /api/board/{id}", Guarded(s.handleTicket))
 	mux.HandleFunc("PATCH /api/board/{id}", Guarded(s.handlePatchTicket))
 	mux.HandleFunc("DELETE /api/board/{id}", Guarded(s.handleDeleteTicket))

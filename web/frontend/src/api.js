@@ -244,6 +244,8 @@ export const api = {
 
   // board: { tickets, version, drives, templates, base }; drives is whether this dv runs its agents.
   board: () => req("/api/board"),
+  jiraPreview: (config) => req("/api/jira/preview", { method: "POST", body: JSON.stringify(config) }),
+  jiraImport: (site, ids) => req("/api/jira/import", { method: "POST", body: JSON.stringify({ site, ids }) }),
   // ticket: { ticket, docs: { ticket, plan } }.
   ticket: (id) => req(`/api/board/${encodeURIComponent(id)}`),
   addTicket: (t) => req("/api/board", { method: "POST", body: JSON.stringify(t) }),

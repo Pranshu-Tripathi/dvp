@@ -1,4 +1,5 @@
 import { createContext, Fragment, useCallback, useContext, useEffect, useId, useMemo, useRef, useState } from "react";
+import { JiraImportButton, JiraLink } from "./JiraImport.jsx";
 import { api } from "./api.js";
 import { applyFileFilters, chase, cx, isMac, isTyping, laidOut, listFilter, relTime, usePersisted, yOf } from "./util.js";
 import { NO_FILTER, PathFilterPanel } from "./PathFilter.jsx";
@@ -44,7 +45,7 @@ export function useBoard(active) {
   const [board, setBoard] = useState(NO_BOARD);
   const [error, setError] = useState("");
   const load = useCallback(() => {
-    api.board().then(
+    return api.board().then(
       (b) => {
         setBoard({ ...b, tickets: b.tickets || [] });
         setError("");
@@ -566,7 +567,7 @@ export default function BoardView({ active, board, load, loadError, openId, onOp
       (!onlyNeeds || needs.includes(t)) &&
       (!labelFilter.length || labelFilter.some((l) => t.labels?.includes(l))) &&
       (!prioFilter.length || prioFilter.includes(t.priority || "")) &&
-      (!q || [t.id, t.title, t.request, ...(t.labels || [])].join("\n").toLowerCase().includes(q)),
+      (!q || [t.id, t.jira?.key, t.title, t.request, ...(t.labels || [])].join("\n").toLowerCase().includes(q)),
   );
   // Offered once some ticket has one other than normal.
   const prios = PRIORITIES.filter(([k]) => board.tickets.some((t) => (t.priority || "") === k && !t.archived));
@@ -624,6 +625,7 @@ export default function BoardView({ active, board, load, loadError, openId, onOp
           <span className="board-dot needs" />
           Needs you {needs.length > 0 && <span className="board-count">{needs.length}</span>}
         </button>
+        <JiraImportButton board={board} load={load} />
         <button className="btn" onClick={() => setAdding("inbox")}>
           <IconPlus size={13} />
           New ticket
@@ -1105,6 +1107,7 @@ function TicketModal({ id, summary, byId, known, drives, models, session, onOpen
       <div className="board-ticket-head">
         <span className="board-id">{t.id}</span>
         <span className="board-ticket-title">{t.title}</span>
+        <JiraLink source={t.jira} />
         <PRBadge t={t} />
         {t.branch && <span className="board-branch">{t.branch}</span>}
         <span className="spacer" />
