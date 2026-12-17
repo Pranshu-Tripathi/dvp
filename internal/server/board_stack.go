@@ -25,8 +25,8 @@ func (s *Server) updateBase(t store.Ticket) (string, error) {
 	if t.StackOn != "" {
 		return "", store.TicketError("restack the ticket first")
 	}
-	if t.PR != 0 && t.GitHub.Base != "" && t.GitHub.Base != s.repo.DefaultBranch() {
-		if _, err := s.repo.FetchBranchTip(t.GitHub.Base); err != nil {
+	if branch := ticketBaseBranch(t); branch != "" && branch != s.repo.DefaultBranch() {
+		if _, err := s.repo.FetchBranchTip(branch); err != nil {
 			return "", err
 		}
 		return s.baseOf(t), nil
@@ -106,6 +106,7 @@ func (s *Server) restack(t store.Ticket, req prAction) (store.Ticket, error) {
 			x.Problem = fmt.Sprintf("Branch updated. Retry retargeting PR #%d to %s: %v", t.PR, target, editErr)
 		} else if merged {
 			x.StackOn = ""
+			x.BaseBranch = target
 		}
 		return nil
 	})

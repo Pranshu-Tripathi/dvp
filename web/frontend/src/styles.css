@@ -13342,3 +13342,41 @@ a.board-pr:hover {
 .board-stack details button:disabled { font-weight: 600; opacity: 1; }
 .board-stack details button:hover:enabled { text-decoration: underline; }
 .board-stack > .btn { max-width: 100%; height: auto; white-space: normal; }
+
+.board-form .board-stack-picker {
+  margin-top: 12px;
+}
+
+.board-publish {
+  overflow-wrap: anywhere;
+}
+
+.board-publish-source {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-top: 16px;
+  font-size: var(--fs-sm);
+}
+
+.board-publish-source > span,
+.board-publish .board-stack-picker > span:first-child {
+  color: var(--fg-2);
+  flex: 0 0 96px;
+}
+
+.board-publish .board-stack-picker select {
+  flex: 1;
+  min-width: 120px;
+}
+
+.board-publish-stats,
+.board-publish .board-error {
+  border-top: 1px solid var(--border-soft);
+  margin-top: 14px;
+  padding-top: 12px;
+}
+
+.board-publish .board-form-foot {
+  flex-wrap: wrap;
+}

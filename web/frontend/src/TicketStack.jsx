@@ -1,22 +1,9 @@
 import { useState } from "react";
 import { api } from "./api.js";
 
-export function StackPicker({ tickets, value, onChange, exclude }) {
-  const choices = tickets.filter((p) => p.id !== exclude && p.branch && p.pr && !p.archived && p.stage !== "merged" && p.github?.state !== "closed");
-  if (!choices.length && !value) return null;
-  return (
-    <label className="board-stack-picker">
-      <span>Stack on</span>
-      <select value={value || ""} onChange={(e) => onChange(e.target.value)}>
-        <option value="">Default branch</option>
-        {value && !choices.some((p) => p.id === value) && <option value={value} disabled>{value} · unavailable</option>}
-        {choices.map((p) => <option key={p.id} value={p.id}>{p.id} · #{p.pr} · {p.title}</option>)}
-      </select>
-    </label>
-  );
-}
+import { BasePicker } from "./BoardBase.jsx";
 
-export function TicketStack({ t, byId, onOpen, drives, act }) {
+export function TicketStack({ t, byId, onOpen, drives, act, remote }) {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const tickets = Object.values(byId);
@@ -58,7 +45,8 @@ export function TicketStack({ t, byId, onOpen, drives, act }) {
   };
   return (
     <>
-      {editable && <StackPicker tickets={tickets} value={t.stackOn} exclude={t.id} onChange={(stackOn) => act(api.patchTicket(t.id, { stackOn }))} />}
+      {editable && remote && <BasePicker tickets={tickets} t={t} onChange={(choice) => act(api.patchTicket(t.id, choice))} />}
+      {!editable && t.baseBranch && !t.pr && <span className="board-muted">Base · {t.baseBranch}</span>}
       {rows.length > 1 && (
         <section className="board-stack">
           <details open={!!parent}>

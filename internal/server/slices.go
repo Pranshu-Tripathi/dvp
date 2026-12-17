@@ -58,7 +58,7 @@ func (s *Server) sliceParent(t store.Ticket) (store.Ticket, bool) {
 }
 
 // baseOf is what a ticket's branch is made from and compared with: its
-// parent's branch for a slice, else the trunk.
+// parent's branch for a slice, pinned parent commit for a stack, or the selected remote branch.
 func (s *Server) baseOf(t store.Ticket) string {
 	if p, ok := s.sliceParent(t); ok && p.Branch != "" {
 		return p.Branch
@@ -66,11 +66,12 @@ func (s *Server) baseOf(t store.Ticket) string {
 	if t.StackOn != "" && t.Base != "" {
 		return t.Base
 	}
-	if t.PR != 0 && t.GitHub.Base != "" && t.GitHub.Base != s.repo.DefaultBranch() {
-		ref := "refs/remotes/origin/" + t.GitHub.Base
-		if s.repo.RefExists(ref) {
+	if branch := ticketBaseBranch(t); branch != "" && branch != s.repo.DefaultBranch() {
+		ref := "refs/remotes/origin/" + branch
+		if s.repo.RefExists(ref) || t.Base == "" {
 			return ref
 		}
+		return t.Base
 	}
 	return s.baseRef(false)
 }

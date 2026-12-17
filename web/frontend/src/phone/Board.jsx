@@ -2,6 +2,7 @@
 // ticket's screen over it. A ticket's agents are talked to in the session
 // screen, as any session is.
 import { useCallback, useMemo, useState } from "react";
+import { usePublication } from "../BoardBase.jsx";
 import { TicketStack } from "../TicketStack.jsx";
 import { TicketDiscord } from "../TicketDiscord.jsx";
 import { TicketPromptPin } from "../PromptLibrary.jsx";
@@ -37,8 +38,10 @@ export default function PhoneBoard({ shown, models, onOpenSession, onOpenFile })
       ),
     [load],
   );
+  const [askPublication, publicationDialog] = usePublication(board, byId, load);
   const move = (id, stage) => {
     const t = byId[id];
+    if (askPublication(t, stage)) return;
     if (ORDER[stage] < ORDER[t.stage] && stage !== "inbox") return setBack({ id, stage });
     const early = t.stage === "inbox" && stage !== "inbox" && t.blocked?.length > 0;
     if (early && !confirm(startEarly(t))) return;
@@ -127,6 +130,7 @@ export default function PhoneBoard({ shown, models, onOpenSession, onOpenFile })
       {adding && (
         <NewTicket
           tickets={board.tickets}
+          remote={board.remote}
           known={known}
           models={models}
           picks={board.picks}
@@ -160,6 +164,7 @@ export default function PhoneBoard({ shown, models, onOpenSession, onOpenFile })
           />
         )}
       </div>
+      {publicationDialog}
       {back && (
         <SendBack
           id={back.id}
@@ -207,7 +212,7 @@ function TicketScreen({ id, summary, reload, byId, known, drives, models, onBack
         <div className="p-ticket-labels">
           <JiraLink source={t.jira} ticketId={t.id} />
           <LabelEditor labels={t.labels} known={known} onChange={(labels) => act(api.patchTicket(t.id, { labels }))} />
-          <TicketStack t={t} byId={byId} onOpen={onOpenTicket} drives={drives} act={act} />
+          <TicketStack remote={data.remote} t={t} byId={byId} onOpen={onOpenTicket} drives={drives} act={act} />
           <Related t={t} byId={byId} onOpen={onOpenTicket} onWaits={drives && !t.archived ? (after) => act(api.patchTicket(t.id, { after })) : undefined} />
         </div>
         <TicketDiscord ticket={summary} drives={drives} reload={reload} />

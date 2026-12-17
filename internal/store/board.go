@@ -61,6 +61,8 @@ type Ticket struct {
 	Parent string `json:"parent,omitempty"`
 	// StackOn names a published ticket. Base pins its head for this child's diff.
 	StackOn string `json:"stackOn,omitempty"`
+	// BaseBranch is the chosen remote branch. Base stores the commit the agents saw.
+	BaseBranch string `json:"baseBranch,omitempty"`
 	// After is the tickets this one waits on, by ID; one merged stops counting.
 	After []string `json:"after,omitempty"`
 	// From is the ticket this one was filed from as a follow-up: related work
@@ -730,6 +732,9 @@ func (b *Board) check(t *Ticket) error {
 		return TicketError(fmt.Sprintf("priority %q is not one of urgent, high, low, or none for normal", t.Priority))
 	case !slices.Contains(TicketRisks, t.Risk):
 		return TicketError(fmt.Sprintf("risk %q is not one of high, low, or none for normal", t.Risk))
+	}
+	if t.StackOn != "" && t.BaseBranch != "" {
+		return TicketError("choose a base branch or a stack parent")
 	}
 	if t.StackOn != "" {
 		p := b.find(t.StackOn)

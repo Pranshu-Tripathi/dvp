@@ -155,6 +155,17 @@ DV retain their original IDs and worktree paths. Importing only reads Jira.
 
 ## GitHub access on the board
 
+Choose a **Base branch** on a new ticket or an unstarted Inbox ticket.
+DV uses the selected branch on origin for the worktree, agent instructions,
+review diff and pull request. Leave it on the default branch to follow the
+repository setting when work starts.
+
+Before opening a PR, confirm the source and base and check the commit and
+file counts. You can change the base here. If the new target lacks history
+from the original base, **Rebase locally and review** replays the ticket's
+commits without publishing. Check the new diff and open the PR again.
+Canceling the preview leaves the ticket and branch unchanged.
+
 Drag a ticket from **Your review** into **GitHub** or choose **Open pull request**
 to publish without approving a merge. The GitHub column tracks the base,
 checks, review decision and merge blockers. Existing published tickets in
@@ -182,7 +193,7 @@ write access to publish a ticket branch.
 
 ## Stacked pull requests
 
-Choose **Stack on** in New ticket or in an unstarted Inbox ticket. The
+In **Base branch**, choose a parent under **Stack on a pull request**. The
 parent needs an open PR on this board. Starting the child uses the published
 parent branch and pins that commit for the diff and agent reviews. Opening
 the child PR targets the parent branch. Unlike **Waits for**, this lets

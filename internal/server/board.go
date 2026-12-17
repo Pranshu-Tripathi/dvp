@@ -433,17 +433,6 @@ func (s *Server) closeUnchanged(t store.Ticket) (store.Ticket, error) {
 	return t, err
 }
 
-// handlePublish is the reader opening the ticket's pull request: the branch
-// pushed, and the builder's description put up for anyone to see.
-func (s *Server) handlePublish(w http.ResponseWriter, r *http.Request) {
-	t, err := s.moveTicket(r.PathValue("id"), "github", "")
-	if err != nil {
-		writeErr(w, ticketStatus(err), err)
-		return
-	}
-	writeJSON(w, http.StatusOK, t)
-}
-
 // handleAskGuide is the reader asking the lead reviewer of a settled round
 // for a walkthrough of the branch.
 func (s *Server) handleAskGuide(w http.ResponseWriter, r *http.Request) {
@@ -524,19 +513,24 @@ func (s *Server) handleTicket(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleAddTicket(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		StackOn  string   `json:"stackOn"`
-		Title    string   `json:"title"`
-		Request  string   `json:"request"`
-		Labels   []string `json:"labels"`
-		Priority string   `json:"priority"`
-		Stage    string   `json:"stage"`
-		After    []string `json:"after"`
+		BaseBranch string   `json:"baseBranch"`
+		StackOn    string   `json:"stackOn"`
+		Title      string   `json:"title"`
+		Request    string   `json:"request"`
+		Labels     []string `json:"labels"`
+		Priority   string   `json:"priority"`
+		Stage      string   `json:"stage"`
+		After      []string `json:"after"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
-	t, err := s.board.Add(store.Ticket{StackOn: req.StackOn, Title: req.Title, Request: req.Request, Labels: req.Labels, Priority: req.Priority, After: req.After})
+	if err := s.validateBoardBase(req.BaseBranch); err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	t, err := s.board.Add(store.Ticket{BaseBranch: req.BaseBranch, StackOn: req.StackOn, Title: req.Title, Request: req.Request, Labels: req.Labels, Priority: req.Priority, After: req.After})
 	if err != nil {
 		writeErr(w, ticketStatus(err), err)
 		return
@@ -552,11 +546,12 @@ func (s *Server) handleAddTicket(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handlePatchTicket(w http.ResponseWriter, r *http.Request) {
 	var p struct {
-		StackOn  *string   `json:"stackOn"`
-		Title    *string   `json:"title"`
-		Request  *string   `json:"request"`
-		Labels   *[]string `json:"labels"`
-		Priority *string   `json:"priority"`
+		BaseBranch *string   `json:"baseBranch"`
+		StackOn    *string   `json:"stackOn"`
+		Title      *string   `json:"title"`
+		Request    *string   `json:"request"`
+		Labels     *[]string `json:"labels"`
+		Priority   *string   `json:"priority"`
 		// Risk is the reader's, which sets aside the planner's reason.
 		Risk *string `json:"risk"`
 		// After is the tickets it waits for, whole.
@@ -576,6 +571,12 @@ func (s *Server) handlePatchTicket(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
+	if p.BaseBranch != nil {
+		if err := s.validateBoardBase(*p.BaseBranch); err != nil {
+			writeErr(w, http.StatusBadRequest, err)
+			return
+		}
+	}
 	if p.After != nil {
 		if loop := s.waitLoop(r.PathValue("id"), *p.After); loop != "" {
 			writeErr(w, http.StatusBadRequest, store.TicketError(fmt.Sprintf("%[1]s can't wait for %[2]s: %[2]s already waits for %[1]s, so neither could go first", r.PathValue("id"), loop)))
@@ -583,11 +584,20 @@ func (s *Server) handlePatchTicket(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	t, err := s.board.Update(r.PathValue("id"), func(t *store.Ticket) error {
-		if p.StackOn != nil {
+		if p.StackOn != nil || p.BaseBranch != nil {
 			if t.Stage != "inbox" || t.Branch != "" || t.PR != 0 {
-				return store.TicketError("choose a stack before starting the ticket")
+				return store.TicketError("choose a base before starting the ticket")
 			}
-			t.StackOn = *p.StackOn
+			if p.StackOn != nil {
+				t.StackOn = *p.StackOn
+				t.BaseBranch = ""
+			}
+			if p.BaseBranch != nil {
+				t.BaseBranch = *p.BaseBranch
+				if p.StackOn == nil {
+					t.StackOn = ""
+				}
+			}
 		}
 		if p.Title != nil {
 			t.Title = *p.Title
@@ -684,7 +694,14 @@ func (s *Server) handleMoveTicket(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusConflict, err)
 		return
 	}
-	t, err := s.moveTicket(r.PathValue("id"), req.Stage, strings.TrimSpace(req.Note))
+	id := r.PathValue("id")
+	if req.Stage == "github" || req.Stage == "merged" {
+		if t, err := s.board.Get(id); err == nil && t.PR == 0 && t.Slice == 0 && t.Nothing == nil && s.repo.Origin() != nil {
+			writeErr(w, http.StatusConflict, store.TicketError("confirm the base branch before opening a pull request"))
+			return
+		}
+	}
+	t, err := s.moveTicket(id, req.Stage, strings.TrimSpace(req.Note))
 	if err != nil {
 		writeErr(w, ticketStatus(err), err)
 		return
@@ -1073,7 +1090,7 @@ func (s *Server) moveTicketLocked(id, stage, note string) (store.Ticket, error) 
 	if t.StackOn != "" && stage == "merged" {
 		return t, store.TicketError("merge the parent first, then restack and retarget this ticket")
 	}
-	if t.StackOn != "" && t.Branch == "" && t.Stage == "inbox" && stage != "github" {
+	if (t.StackOn != "" || t.BaseBranch != "") && t.Branch == "" && t.Stage == "inbox" && stage != "github" {
 		if t, err = s.ensureWorktree(t); err != nil {
 			return t, err
 		}
@@ -1451,7 +1468,7 @@ func (s *Server) ensureWorktree(t store.Ticket) (store.Ticket, error) {
 	}
 	branch := cmp.Or(t.Branch, strings.ToLower(t.ID)+"-"+slug)
 	path := filepath.Join(s.repo.Root, ".dv", "worktrees", t.ID)
-	base := s.baseRef(true)
+	var base string
 	if t.StackOn != "" {
 		if t.Branch != "" && t.Base != "" {
 			base = t.Base
@@ -1462,9 +1479,22 @@ func (s *Server) ensureWorktree(t store.Ticket) (store.Ticket, error) {
 				return t, err
 			}
 		}
-	}
-	if p, ok := s.sliceParent(t); ok {
+	} else if p, ok := s.sliceParent(t); ok {
 		base = p.Branch
+	} else if t.BaseBranch != "" {
+		if t.BaseBranch == branch {
+			return t, store.TicketError("base and ticket branches must be different")
+		}
+		var err error
+		base, err = s.repo.FetchBranchTip(t.BaseBranch)
+		if err != nil {
+			return t, err
+		}
+	} else {
+		base = s.baseRef(true)
+		if s.repo.Origin() != nil {
+			t.BaseBranch = s.repo.DefaultBranch()
+		}
 	}
 	if err := s.repo.AddWorktree(path, branch, base); err != nil {
 		return t, fmt.Errorf("could not make its worktree: %w", err)
@@ -1474,7 +1504,7 @@ func (s *Server) ensureWorktree(t store.Ticket) (store.Ticket, error) {
 		tip = c[0].SHA
 	}
 	return s.board.Update(t.ID, func(x *store.Ticket) error {
-		x.Worktree, x.Branch = path, branch
+		x.Worktree, x.Branch, x.BaseBranch = path, branch, t.BaseBranch
 		// A part keeps its parent's, which its ticket was written against.
 		if x.StackOn != "" {
 			x.Base = tip
@@ -1684,7 +1714,7 @@ func (s *Server) publish(t store.Ticket) (store.Ticket, error) {
 	if t.Worktree == "" || s.repo.Origin() == nil {
 		return t, nil
 	}
-	target := cmp.Or(s.repo.DefaultBranch(), "main")
+	target := cmp.Or(t.BaseBranch, s.repo.DefaultBranch(), "main")
 	if t.StackOn != "" && t.PR == 0 {
 		p, err := s.board.Get(t.StackOn)
 		if err != nil || p.Stage == "merged" || p.GitHub.State == "closed" {
@@ -1916,7 +1946,7 @@ func (s *Server) report(id string, rep agentReport) (string, error) {
 			return "", store.TicketError("only the scoper splits a ticket into parts; file separate work with `dv ticket file`")
 		}
 		// The scoper wrote it, so it is the part's ticket; nobody requested it in words of their own.
-		c, err := s.board.Add(store.Ticket{Title: arg, Parent: id, StackOn: t.StackOn, After: rep.After, Labels: t.Labels, Base: t.Base, Stage: "plan", Started: "plan"})
+		c, err := s.board.Add(store.Ticket{Title: arg, Parent: id, StackOn: t.StackOn, BaseBranch: t.BaseBranch, After: rep.After, Labels: t.Labels, Base: t.Base, Stage: "plan", Started: "plan"})
 		if err != nil {
 			return "", err
 		}
