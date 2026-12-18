@@ -203,6 +203,11 @@ func (s *Server) exploreAction(ctx context.Context, space *workspace, in explore
 			}
 			folder.Conclusion = strings.TrimSpace(in.Text)
 		}
+	case "artifact":
+		if folder == nil || chat == nil || chat.Folder != folder.ID {
+			return "", errors.New("select an investigation")
+		}
+		return chat.ID, linkArtifact(folder, in.Document, in.Text)
 	case "document":
 		if folder == nil || chat == nil || folder.ID != chat.Folder {
 			return "", errors.New("select an investigation thread")

@@ -183,3 +183,29 @@ esac`), 0755); err != nil {
 		t.Fatal(ticket)
 	}
 }
+
+func TestExploreArtifact(t *testing.T) {
+	var exports artifactExports
+	defer exports.cleanup()
+	doc := &researchDocument{Text: "selected", History: []researchRevision{{ID: "old"}, {ID: "latest"}}}
+	f := &investigation{Documents: []*researchDocument{doc}, Conclusion: "private"}
+	space := workspace{Folders: []*investigation{f}}
+	if _, err := exports.stage(space, "old"); err == nil {
+		t.Fatal("accepted stale design")
+	}
+	dir, err := exports.stage(space, "latest")
+	if err != nil {
+		t.Fatal(err)
+	}
+	entries, _ := os.ReadDir(dir)
+	data, err := os.ReadFile(filepath.Join(dir, "design.md"))
+	if len(entries) != 1 || err != nil || string(data) != "selected" {
+		t.Fatal(entries, err)
+	}
+	if err := linkArtifact(f, "old", "https://claude.ai.example.org/artifacts/x"); err == nil {
+		t.Fatal("bad host")
+	}
+	if err := linkArtifact(f, "old", "https://claude.ai/artifacts/x"); err != nil || doc.History[1].Artifact != "" {
+		t.Fatal("wrong revision")
+	}
+}

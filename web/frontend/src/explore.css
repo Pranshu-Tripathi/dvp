@@ -44,3 +44,8 @@
 .ex-pin summary { color:var(--fg-2); cursor:pointer }
 .ex-pin pre { white-space:pre-wrap; overflow:auto; max-height:25vh }
 .ex-doc h3 { margin:10px 0 0 }
+.ex-export { padding:12px; background:var(--bg-panel); border-radius:var(--r-md) }
+.ex-export summary { cursor:pointer; color:var(--fg-2) }
+.ex-export pre { max-height:28vh; white-space:pre-wrap; overflow:auto; background:var(--bg); padding:12px }
+.ex-export form { margin-top:12px }
+.ex-export input { flex:1 1 230px }

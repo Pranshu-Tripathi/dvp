@@ -151,7 +151,12 @@ func (m *Manager) StartIn(dir string) (*Terminal, error) { return m.open(newID()
 // reader would, so the shell is still there once what it runs ends. env is
 // added to the shell's, for line to refer to what would be awkward to quote.
 func (m *Manager) Run(name, line string, env ...string) (*Terminal, error) {
-	t, err := m.open(newID(), m.root, env...)
+	return m.RunIn(m.root, name, line, env...)
+}
+
+// RunIn launches a fixed command from a server-selected directory.
+func (m *Manager) RunIn(dir, name, line string, env ...string) (*Terminal, error) {
+	t, err := m.open(newID(), dir, env...)
 	if err != nil {
 		return nil, err
 	}
