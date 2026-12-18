@@ -4,7 +4,6 @@ import { Markdown } from "./links.js";
 import { IconBranch, IconRefresh } from "./icons.jsx";
 import { api } from "./api.js";
 import { ResearchDocs } from "./ResearchDocs.jsx";
-import "./explore.css";
 
 const md = new MarkdownIt().disable("image");
 md.renderer.rules.link_open = (tokens, i, options, env, self) => {
