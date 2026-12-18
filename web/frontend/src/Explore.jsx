@@ -1,23 +1,13 @@
 import { useEffect, useRef, useState } from "react";
-import MarkdownIt from "markdown-it";
-import { EFFORTS, prettyModel, useModelMenu } from "./Picker.jsx";
-import { Markdown } from "./links.js";
-import { IconBranch, IconRefresh } from "./icons.jsx";
+import { ExploreChat, md } from "./ExploreChat.jsx";
 import { api } from "./api.js";
 import { ResearchDocs } from "./ResearchDocs.jsx";
-
-const md = new MarkdownIt().disable("image");
-md.renderer.rules.link_open = (tokens, i, options, env, self) => {
-  tokens[i].attrSet("target", "_blank");
-  tokens[i].attrSet("rel", "noreferrer");
-  return self.renderToken(tokens, i, options);
-};
 
 export function useExplore(active, models) {
   const [pick, setPick] = useState({ model: "", effort: "" });
   const [data, setData] = useState({});
   const [id, setID] = useState("");
-  const [branch, setBranch] = useState("");
+  const [context, setContext] = useState({});
   const [tab, setTab] = useState("Chat");
   const [paper, setPaper] = useState(null);
   const [drafts, setDrafts] = useState({});
@@ -29,7 +19,12 @@ export function useExplore(active, models) {
   const chat = chats.find(c => c.id === id);
   const folders = space?.folders || [];
   const folder = folders.find(f => f.id === chat?.folder);
-  const selected = chat?.branch || branch || (tips.main ? "main" : tips[trunk] ? trunk : Object.keys(tips)[0]) || "";
+  const selected = chat?.branch || context.branch || (tips.main ? "main" : tips[trunk] ? trunk : Object.keys(tips)[0]) || "";
+  const commit = chat?.commit || context.commit || tips[selected];
+  function changeContext(branch, commit) {
+    if (chat) run("context", { branch, commit });
+    else setContext({ branch, commit });
+  }
   const setText = text => setDrafts(prev => ({ ...prev, [id]: text }));
   function open(next) {
     if (next !== id) setTab("Chat");
@@ -63,7 +58,7 @@ export function useExplore(active, models) {
     setPaper({ title: "", text: "", ...doc, folder: folder.id, version: space.version });
     setTab("Documents");
   }
-  return { tab, setTab, paper, setPaper, editPaper, folders, folder, chats, chat, tips, selected, setBranch, open, run, busy, error, text: drafts[id] || "", setText,
+  return { tab, setTab, paper, setPaper, editPaper, folders, folder, chats, chat, tips, selected, commit, changeContext, open, run, busy, error, text: drafts[id] || "", setText,
     models, pick, setPick, stop: () => pending.current?.abort() };
 }
 
@@ -88,86 +83,27 @@ export function ExploreList({ x }) {
 }
 
 export function Explore({ x, phone }) {
-  const { chat, busy, error, run, text, setText, selected, tips } = x;
-  const choices = useModelMenu(x.models, x.pick.model).filter(m => !m.id.startsWith("agy/"));
-  const model = choices.find(m => m.id === x.pick.model);
-  const levels = model?.efforts || [];
-  const end = useRef(null);
+  const { chat, busy, error } = x;
   const menu = useRef(null);
   useEffect(() => {
-    end.current?.scrollIntoView({ block: "nearest" });
     if (menu.current) menu.current.open = false;
-  }, [chat, busy, x.selected]);
-  const ask = e => {
-    e.preventDefault();
-    if (!busy && text.trim() && selected) run("ask", { text, ...x.pick });
-  };
-  const moved = chat && chat.commit !== tips[selected];
+  }, [chat, busy, x.selected, x.tab]);
   const tab = x.folder ? x.tab : "Chat";
   return <main className="ex-pane">
     {phone && <details ref={menu} className="ex-menu"><summary>Explore · Workspace</summary><ExploreList x={x} /></details>}
-    <header className="ex-bar">
+    {chat && <header className="ex-bar">
       {x.folder && <strong>{x.folder.title} / {chat.title}</strong>}
-      <IconBranch size={15} />
-      {chat ? <strong>{selected}</strong> : <select aria-label="Local branch" disabled={!!busy} value={selected} onChange={e => x.setBranch(e.target.value)}>
-        {Object.keys(tips).map(name => <option key={name}>{name}</option>)}
-      </select>}
-      <code>{(chat?.commit || tips[selected])?.slice(0,7)}</code>
-      {moved && (tips[selected] ? <button className="btn" disabled={!!busy} onClick={() => run("refresh")}>Use {tips[selected].slice(0,7)}</button> : "Branch deleted")}
-      <button className="btn" aria-label="Reload local branches and history" title="Reload local branches and history" disabled={!!busy} onClick={() => run("load")}><IconRefresh size={14} /></button>
       {chat && !x.folder && <FolderAction x={x} action="promote" label="Move to investigation" />}
-    </header>
+    </header>}
     {x.folder && <div className="ex-tabs">{["Chat", "Documents"].map(name =>
       <button key={name} aria-pressed={tab === name} onClick={() => x.setTab(name)}>{name}</button>)}</div>}
     {error && <div className="ex-error" role="alert">{error}</div>}
     {tab === "Documents" && <ResearchDocs x={x} md={md} />}
     {tab === "Chat" && <>
-    <section className="ex-scroll">
-      {!chat && <div className="ex-intro">
-        <small>Explore / Quick Ask</small>
-        <h2>How does it work today?</h2>
-        <p>{selected ? "Ask about a local commit. Claude reads a temporary snapshot without switching branches or editing files." : busy ? "Loading local branches…" : "No local branch available."}</p>
-      </div>}
-      {chat && !chat.turns?.length && <div className="ex-intro"><h2>{chat.title}</h2>
-        <p>Ask about this branch or compare approaches. Threads in this investigation share recent findings.</p></div>}
-      {chat?.turns?.map((q,i) => <article className="ex-turn" key={i}>
-        <div className="ex-question">{q.text}</div>
-        <small>{x.models.find(m => m.id === q.model)?.label || prettyModel(q.model) || "Claude"}
-          {q.effort && " · " + (EFFORTS[q.effort] || q.effort)} · {q.commit.slice(0,7)}</small>
-        <Markdown md={md} className="markdown agent-text" text={q.answer} />
-        {x.folder && <button className="btn" onClick={() => x.editPaper({
-          title: q.text.slice(0,64), text: q.answer + "\n\n_Source commit " + q.commit + "_", dirty: true
-        })}>Save finding…</button>}
-      </article>)}
-      <div ref={end} />
-    </section>
-    <form className="ex-compose" onSubmit={ask}>
-
-      <div className="ex-options">
-        <label>Model
-          <select aria-label="Model" value={x.pick.model} disabled={!!busy || !choices.length}
-            onChange={e => {
-              const next = choices.find(m => m.id === e.target.value);
-              x.setPick({ model: next.id, effort: next.efforts?.includes(x.pick.effort) ? x.pick.effort : "" });
-            }}>
-            {!model && <option value={x.pick.model}>{x.pick.model || "Default"}</option>}
-            {choices.map(m => <option key={m.id} value={m.id}>{m.label || m.id || "Default"}{m.tag && " · " + m.tag}</option>)}
-          </select>
-        </label>
-        <label>Effort
-          <select aria-label="Effort" value={x.pick.effort} disabled={!!busy || !levels.length}
-            onChange={e => x.setPick({ ...x.pick, effort: e.target.value })}>
-            <option value="">Default</option>
-            {levels.map(level => <option key={level} value={level}>{EFFORTS[level] || level}</option>)}
-          </select>
-        </label>
-      </div>
-      <textarea aria-label="Question" rows={3} placeholder="Ask about this branch…" disabled={busy === "ask"} value={text}
-        onChange={e => setText(e.target.value)} onKeyDown={e => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) ask(e); }} />
-      <footer>{busy === "ask" ? <><small role="status">Reading the snapshot…</small><button type="button" className="btn" onClick={x.stop}>Stop</button></> :
-        <><small>Read only · local snapshot</small><button className="btn ex-primary" disabled={!!busy || !selected || !text.trim()}>Ask</button></>}
-      </footer>
-    </form></>}
+    <ExploreChat x={x} phone={phone}
+      saveFinding={x.folder && (q => x.editPaper({
+        title: q.text.slice(0,64), text: q.answer + "\n\n_Source commit " + q.commit + "_", dirty: true
+      }))} /></>}
   </main>;
 }
 
