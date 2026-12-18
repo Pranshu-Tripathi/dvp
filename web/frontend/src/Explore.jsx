@@ -1,3 +1,4 @@
+import { Voice } from "./Voice.jsx";
 import { useEffect, useRef, useState } from "react";
 import MarkdownIt from "markdown-it";
 import { Markdown } from "./links.js";
@@ -146,10 +147,10 @@ export function Explore({ x, phone }) {
     </section>
     {!chat?.retired && <form className="ex-compose" onSubmit={ask}>
 
-      <textarea aria-label="Question" rows={3} placeholder={experiment ? "Describe a change to this prototype…" : "Ask about this branch…"} disabled={working} value={text}
+      <textarea aria-label="Question" rows={3} placeholder={experiment ? "Describe a change to this prototype…" : "Ask about this branch…"} disabled={!!busy} value={text}
         onChange={e => setText(e.target.value)} onKeyDown={e => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) ask(e); }} />
-      <footer>{working ? <><small role="status">{experiment ? "Working in the experiment…" : "Reading the snapshot…"}</small><button type="button" className="btn" onClick={x.stop}>Stop</button></> :
-        <><small>{experiment ? "Claude can edit this worktree. Run commands in Terminal." : "Read only · local snapshot"}</small><button className="btn ex-primary" disabled={!!busy || !selected || !text.trim()}>{experiment ? "Edit prototype" : "Ask"}</button></>}
+      <footer><Voice key={chat?.id || "quick"} disabled={!!busy} value={text} change={setText} />{working ? <><small role="status">{experiment ? "Working in the experiment…" : "Reading the snapshot…"}</small><button type="button" className="btn" onClick={x.stop}>Stop</button></> :
+        <><small>{experiment ? phone ? "Worktree edits" : "Claude can edit this worktree. Run commands in Terminal." : "Read only · local snapshot"}</small><button className="btn ex-primary" disabled={!!busy || !selected || !text.trim()}>{experiment ? "Edit prototype" : "Ask"}</button></>}
       </footer>
     </form>}</>}
   </main>;

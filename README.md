@@ -248,6 +248,26 @@ private Artifact requires a signed-in account with Artifacts enabled. Choose
 sharing permissions in Claude and paste the resulting link against the right
 revision in Explore. There is no background publishing or synchronization.
 
+## Dictation
+
+Use the microphone in Explore, the Markdown editor, the agent composer or
+a new ticket description. Browsers require HTTPS or localhost and microphone
+permission. **Stop & transcribe** inserts editable text into the draft.
+Recordings stop after five minutes. Cancel with ×. Sending or saving the
+draft is a separate action.
+
+Audio goes to the DV host for local transcription. Install whisper.cpp and
+a compatible model on that host. The defaults match shadow-cube-bridge.
+
+| Environment variable | Default |
+| --- | --- |
+| `WHISPER_BIN` | `whisper-cli` on PATH |
+| `WHISPER_MODEL` | `~/.cache/whisper.cpp/ggml-large-v3-turbo-q5_0.bin` |
+| `WHISPER_LANGUAGE` | `en` |
+
+The browser converts audio to 16 kHz mono. DV removes its temporary WAV
+after the transcription attempt. It does not upload audio to a cloud service.
+
 ## Project prompts and skills
 
 Use **Settings → Prompts & skills** to edit the shared system prompt or a
