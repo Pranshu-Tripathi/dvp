@@ -49,3 +49,27 @@
 .ex-export pre { max-height:28vh; white-space:pre-wrap; overflow:auto; background:var(--bg); padding:12px }
 .ex-export form { margin-top:12px }
 .ex-export input { flex:1 1 230px }
+
+.ex-experiment { max-height:28vh; overflow:auto; background:var(--bg-panel) }
+.ex-experiment summary { padding:10px 14px; cursor:pointer }
+.ex-path,.ex-ref { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; max-width:100% }
+.ex-list>.btn,.ex-launch .btn,.ex-tools .btn,.ex-doc .btn { background:var(--bg-panel); border:1px solid var(--border); padding:0 10px }
+.ex-list>.btn:hover,.ex-launch .btn:hover,.ex-tools .btn:hover { background:var(--bg-hover) }
+.ex-pane .btn:disabled { opacity:.6 }
+.ex-compose .ex-primary { min-width:68px; padding:0 12px }
+.ex-compose .ex-primary:disabled { background:var(--bg-panel); border:1px solid var(--border) }
+.ex-pane .ex-question { max-width:90%; border:1px solid var(--border-soft) }
+.phone .ex-bar { padding:8px 12px; gap:4px }
+.phone .ex-path { width:100% }
+.phone .ex-ref { flex:1; font-size:var(--fs-sm) }
+.phone .ex-compose { padding:8px 12px }
+.phone .ex-compose textarea { height:64px }
+.phone .ex-compose footer>small { max-width:40%; font-size:11px; line-height:1.25 }
+.phone .ex-compose footer { flex-wrap:nowrap }
+.phone .ex-tabs button { padding:10px }
+.phone .ex-list .btn,.phone .ex-pane .btn { height:36px }
+.phone .p-nav:has(.p-nav-item:nth-child(7)) .p-nav-item { font-size:clamp(9px,2.65vw,12px) }
+@media(max-height:580px) {
+  .phone .ex-pane { overflow:auto }
+  .phone .ex-scroll { min-height:150px }
+}

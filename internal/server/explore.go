@@ -63,6 +63,7 @@ func (s *Server) workspace() (workspace, error) {
 
 // A hub can open the same project through several linked worktrees.
 var exploreWrite sync.Mutex
+var explorePending sync.Map
 var staleExplore = errors.New("Explore changed elsewhere. Reload before saving")
 
 func (s *Server) saveExplore(space *workspace) error {
@@ -90,6 +91,16 @@ func (s *Server) handleExplore(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Minute)
 	defer cancel()
+	if r.Method == http.MethodPost {
+		// Reserve the project before any action with side effects. In particular,
+		// two tabs must not retire or edit a checkout at the same time.
+		dir := s.exploreDir()
+		if _, busy := explorePending.LoadOrStore(dir, true); busy {
+			writeErr(w, 409, errors.New("another Explore action is running in this project"))
+			return
+		}
+		defer explorePending.Delete(dir)
+	}
 	space, err := s.workspace()
 	if err != nil {
 		writeErr(w, 500, err)

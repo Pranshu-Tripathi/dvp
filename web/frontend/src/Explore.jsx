@@ -68,14 +68,14 @@ export function useExplore(active) {
 
 export function ExploreList({ x }) {
   return <nav className="ex-list" aria-label="Explore history">
-    <button className="btn" disabled={!!x.busy} onClick={() => x.open("")}>+ Quick Ask</button>
+    <button className="btn ex-quick" disabled={!!x.busy} onClick={() => x.open("")}>+ Quick Ask</button>
     <FolderAction x={x} action="folder" label="+ Investigation" />
     {x.folders.length > 0 && <h4>Investigations</h4>}
     {x.folders.map(f => <details key={f.id} open={f === x.folder}>
       <summary>{f.title}{f.conclusion && " · Concluded"}</summary>
       {x.chats.filter(c => c.folder === f.id).map(c => <button key={c.id} disabled={!!x.busy}
         className="ex-item" aria-current={c === x.chat} onClick={() => x.open(c.id)}>
-        {c.title}<small>{c.experiment ? c.retired ? "Retired experiment" : "Experiment" : c.branch} · {c.turns?.length || 0} answers</small>
+        {c.title}<small>{c.experiment ? c.retired ? "Retired experiment" : "Experiment" : c.branch} · {c.turns?.length || 0} {c.turns?.length === 1 ? "answer" : "answers"}</small>
       </button>)}
       <FolderAction x={x} action="thread" folder={f} label="+ Thread" />
       <FolderAction x={x} action="rename" folder={f} label="Rename" />
@@ -93,7 +93,7 @@ export function Explore({ x, phone }) {
   useEffect(() => {
     end.current?.scrollIntoView({ block: "nearest" });
     if (menu.current) menu.current.open = false;
-  }, [chat, busy, x.selected]);
+  }, [chat, busy, x.selected, x.tab]);
   const experiment = chat?.experiment;
   const working = busy === "ask" || busy === "prototype";
   const ask = e => {
@@ -103,11 +103,13 @@ export function Explore({ x, phone }) {
   const moved = chat && !experiment && chat.commit !== tips[selected];
   const tab = x.folder ? x.tab : "Chat";
   return <main className="ex-pane">
-    {phone && <details ref={menu} className="ex-menu"><summary>Explore · Workspace</summary><ExploreList x={x} /></details>}
+    {phone && <details ref={menu} className="ex-menu" onClick={e => { if (e.target.closest(".ex-item, .ex-quick")) menu.current.open = false; }}><summary>Explore · Workspace</summary><ExploreList x={x} /></details>}
     <header className="ex-bar">
-      {x.folder && <strong>{x.folder.title} / {chat.title}</strong>}
+      {x.folder && <strong className="ex-path" title={x.folder.title + " / " + chat.title}>
+        {x.folder.title}{chat.title !== x.folder.title && " / " + chat.title}
+      </strong>}
       <IconBranch size={15} />
-      {chat ? <strong>{selected}</strong> : <select aria-label="Local branch" disabled={!!busy} value={selected} onChange={e => x.setBranch(e.target.value)}>
+      {chat ? <strong className="ex-ref" title={selected}>{selected}</strong> : <select aria-label="Local branch" disabled={!!busy} value={selected} onChange={e => x.setBranch(e.target.value)}>
         {Object.keys(tips).map(name => <option key={name}>{name}</option>)}
       </select>}
       <code>{experiment && "base "}{(chat?.commit || tips[selected])?.slice(0,7)}</code>
@@ -122,7 +124,8 @@ export function Explore({ x, phone }) {
     {tab === "Documents" && <ResearchDocs x={x} md={md} />}
     {tab === "Chat" && <>
     {x.folder && !experiment && <div className="ex-launch"><FolderAction x={x} action="experiment" label="+ Experiment from this commit" /></div>}
-    {experiment && <Experiment key={chat.id} x={x} />}
+    {experiment && (phone ? <details className="ex-experiment"><summary>Experiment controls</summary>
+      <Experiment key={chat.id} x={x} /></details> : <Experiment key={chat.id} x={x} />)}
     <section className="ex-scroll">
       {!chat && <div className="ex-intro">
         <small>Explore / Quick Ask</small>
@@ -154,6 +157,7 @@ export function Explore({ x, phone }) {
 
 function FolderAction({ x, action, folder, label }) {
   const [editing, setEditing] = useState(false);
+  const [destination, setDestination] = useState("");
   if (!editing) return <button disabled={!!x.busy} className="btn" onClick={() => setEditing(true)}>{label}</button>;
   const move = action === "promote";
   const rename = action === "rename";
@@ -162,9 +166,9 @@ function FolderAction({ x, action, folder, label }) {
     const fields = Object.fromEntries(new FormData(e.currentTarget));
     if (await x.run(action, { folder: folder?.id, ...fields })) setEditing(false);
   }}>
-    {move && <select aria-label="Destination" name="folder"><option value="">New investigation</option>
+    {move && <select aria-label="Destination" name="folder" value={destination} onChange={e => setDestination(e.target.value)}><option value="">New investigation</option>
       {x.folders.map(f => <option key={f.id} value={f.id}>{f.title}</option>)}</select>}
-    <input name="title" aria-label="Name" autoFocus maxLength={80} required placeholder={action === "experiment" ? "Experiment name" : action === "thread" ? "Thread name" : "Investigation name"}
+    <input hidden={move && !!destination} disabled={move && !!destination} name="title" aria-label="Name" autoFocus maxLength={80} required placeholder={action === "experiment" ? "Experiment name" : action === "thread" ? "Thread name" : "Investigation name"}
       defaultValue={rename ? folder.title : move ? x.chat.title : ""} />
     {!move && !rename && action !== "experiment" && <select name="branch" aria-label="Local branch" defaultValue={x.selected}>
       {Object.keys(x.tips).map(name => <option key={name}>{name}</option>)}</select>}

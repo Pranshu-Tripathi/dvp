@@ -6,7 +6,7 @@ export const ExploreTarget = createContext(null);
 export function DesignLink({ ticket }) {
   const open = useContext(ExploreTarget);
   const pin = ticket.design;
-  if (!pin) return null;
+  if (!pin?.revision) return null;
   return <details className="ex-pin">
     <summary>Design · {pin.title} · {pin.revision.slice(0,7)}</summary>
     <button className="btn" onClick={() => open(pin.chat)}>Open investigation</button>
@@ -48,7 +48,7 @@ export function ResearchHandoff({ x }) {
         e.preventDefault();
         run("conclude", { folder: folder.id, text: e.currentTarget.elements.note.value });
       }}>
-        <textarea key={folder.conclusion} aria-label="Conclusion" name="note" rows={4} defaultValue={folder.conclusion}
+        <textarea required key={folder.conclusion} aria-label="Conclusion" name="note" rows={4} defaultValue={folder.conclusion}
           placeholder="Record the decision, evidence and next steps. You can conclude without creating a ticket." />
         <div className="ex-tools">
           <button className="btn" disabled={!!x.busy}>{folder.conclusion ? "Update decision" : "Conclude investigation"}</button>
