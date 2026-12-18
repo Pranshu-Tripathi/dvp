@@ -100,7 +100,11 @@ func (b *Board) snapshotPrompts(library PromptLibrary) error {
 	}
 	defer os.RemoveAll(tmp)
 	for _, name := range []string{"system.md", "scope.md", "plan.md", "plan-review.md", "build.md", "review.md"} {
-		if file, ok := library.Groups["prompts"].Files[name]; ok {
+		file, ok := library.Groups["prompts"].Files[name]
+		if edits := library.Edits[name]; len(edits) > 0 && !edits[len(edits)-1].Reset {
+			file.Data, ok = []byte(edits[len(edits)-1].Text), true
+		}
+		if ok {
 			if err := os.WriteFile(filepath.Join(tmp, name), file.Data, 0600); err != nil {
 				return err
 			}
