@@ -24,6 +24,60 @@ func exploreCall(t *testing.T, s *Server, in exploreRequest, want int) workspace
 	return result.Space
 }
 
+func TestExploreStreamAndReuse(t *testing.T) {
+	r := newTrunkRepo(t)
+	fake := filepath.Join(os.Getenv("PATH"), "claude")
+	if err := os.WriteFile(fake, []byte(`#!/bin/sh
+case "$*" in *--input-format*stream-json*--restricted*--no-session-persistence*"--tools Read,Grep,Glob --permission-mode dontAsk"*) ;; *) exit 4;; esac
+count=0
+while read -r request; do
+ count=$((count+1))
+ case "$request" in
+ *restore*) case "$request" in *first*) ;; *) exit 3;; esac;;
+ *follow*) case "$request" in *first*) exit 5;; esac;;
+ esac
+ echo '{"type":"stream_event","event":{"delta":{"thinking":"private"}}}'
+ echo '{"type":"stream_event","event":{"delta":{"text":"Hi"}}}'
+ printf '{"type":"result","result":"turn %s"}\n' "$count"
+done`), 0755); err != nil {
+		t.Fatal(err)
+	}
+	in := exploreRequest{Action: "ask", Branch: "main", Text: "first"}
+	body, _ := json.Marshal(in)
+	req := httptest.NewRequest("POST", "/", bytes.NewReader(body))
+	req.Header.Set("Accept", "application/x-ndjson")
+	w := httptest.NewRecorder()
+	r.s.handleExplore(w, req)
+	lines := bytes.Split(bytes.TrimSpace(w.Body.Bytes()), []byte("\n"))
+	if len(lines) != 2 || string(lines[0]) != `{"delta":"Hi"}` || !w.Flushed {
+		t.Fatalf("unexpected stream %s", w.Body.String())
+	}
+	var result struct{ Space workspace }
+	if err := json.Unmarshal(lines[1], &result); err != nil {
+		t.Fatal(err)
+	}
+	a := result.Space
+	in.Chat, in.Version, in.Text = a.Chats[0].ID, a.Version, "follow"
+	b := exploreCall(t, r.s, in, 200)
+	if b.Chats[0].Turns[1].Answer != "turn 2" {
+		t.Fatal("follow-up lost the session")
+	}
+	r.s.explore.mu.Lock()
+	dir := r.s.explore.snapshot
+	r.s.explore.mu.Unlock()
+	r.git(r.s.repo.Root, "branch", "another")
+	in.Version, in.Action, in.Branch = b.Version, "context", "another"
+	c := exploreCall(t, r.s, in, 200)
+	if _, err := os.Stat(dir); !os.IsNotExist(err) || dir == "" {
+		t.Fatal("snapshot survived context change")
+	}
+	in.Version, in.Action, in.Text = c.Version, "ask", "restore"
+	d := exploreCall(t, r.s, in, 200)
+	if q := d.Chats[0].Turns[2]; q.Answer != "turn 1" || q.Branch != "another" {
+		t.Fatalf("wrong restored context: %+v", q)
+	}
+}
+
 func TestExploreSnapshot(t *testing.T) {
 	r := newTrunkRepo(t)
 	root := r.s.repo.Root
@@ -32,7 +86,9 @@ func TestExploreSnapshot(t *testing.T) {
 case "$*" in *"--restricted"*"--tools Read,Grep,Glob"*) ;; *) exit 2;; esac
 [ ! -e .git ] && [ ! -e private ] || exit 3
 read -r line < shared.txt
-echo "$line"`), 0755); err != nil {
+while read -r request; do
+ printf '{"type":"result","result":"%s"}\n' "$line"
+done`), 0755); err != nil {
 		t.Fatal(err)
 	}
 	r.git(root, "switch", "-c", "other")
@@ -117,10 +173,13 @@ func TestExploreExperiment(t *testing.T) {
 		t.Fatal("incorrect base")
 	}
 	if err := os.WriteFile(filepath.Join(os.Getenv("PATH"), "claude"), []byte(`#!/bin/sh
-case "$*" in *Write,Edit*acceptEdits*) echo prototype > result.txt;echo done;; *) exit 2;; esac`), 0755); err != nil {
+case "$*" in *Write,Edit*acceptEdits*) read -r request;echo prototype > result.txt;echo '{"type":"result","result":"done"}' ;; *) exit 2;; esac`), 0755); err != nil {
 		t.Fatal(err)
 	}
 	in.Version, in.Chat, in.Text, in.Action = b.Version, c.ID, "try it", "ask"
+	exploreCall(t, r.s, in, 400)
+	in.Action = "context"
+	in.Branch = "main"
 	exploreCall(t, r.s, in, 400)
 	in.Action = "prototype"
 	d := exploreCall(t, r.s, in, 200)

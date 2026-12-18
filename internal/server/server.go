@@ -73,6 +73,8 @@ func AssetsBuilt() bool {
 
 // Server wires the state a review needs.
 type Server struct {
+	explore exploreSessions
+
 	repo   *gitx.Repo
 	store  *store.Store
 	viewed *store.Viewed
@@ -209,6 +211,7 @@ func (s *Server) CommentsPath() string { return s.store.Path() }
 
 // Close stops the Claude Code sessions dv is running, and its terminals.
 func (s *Server) Close() {
+	s.explore.shutdown()
 	s.terms.Close()
 	s.exports.cleanup()
 	s.stopCommands()

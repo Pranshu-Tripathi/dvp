@@ -13,6 +13,7 @@ export function useExplore(active, models) {
   const [tab, setTab] = useState("Chat");
   const [paper, setPaper] = useState(null);
   const [drafts, setDrafts] = useState({});
+  const [partial, setPartial] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState("");
   const pending = useRef(null);
@@ -42,14 +43,16 @@ export function useExplore(active, models) {
     setError("");
     try {
       const request = action === "load" ? null : { version: space.version, action, branch: selected, chat: id, ...args };
-      const result = await api.explore(request, controller.signal);
+      const turn = action === "ask" || action === "prototype";
+      const result = await api.explore(request, controller.signal, turn ? delta => setPartial(prev => prev + delta) : null);
       setData(result);
       if (request) open(result.selected);
-      if (action === "ask" || action === "prototype") setText("");
+      if (turn) setText("");
       return result;
     } catch (e) {
       setError(e.name === "AbortError" ? "Stopped. Reload to check for a completed reply." : e.message);
     } finally {
+      setPartial("");
       pending.current = null;
       setBusy("");
     }
@@ -61,7 +64,7 @@ export function useExplore(active, models) {
     setTab("Documents");
   }
   return { tab, setTab, paper, setPaper, editPaper, folders, folder, chats, chat, tips, selected, commit, changeContext, open, run, busy, error, text: drafts[id] || "", setText,
-    models, pick, setPick, stop: () => pending.current?.abort() };
+    models, pick, setPick, partial, stop: () => pending.current?.abort() };
 }
 
 export function ExploreList({ x }) {
