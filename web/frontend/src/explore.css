@@ -28,6 +28,9 @@
 .ex-tabs [aria-pressed=true] { color:var(--fg); border-color:var(--accent) }
 .ex-doc { display:grid; gap:14px; grid-template-columns:minmax(0,1fr); width:min(100%,860px); margin:20px auto; overflow-wrap:anywhere }
 .ex-doc textarea { font:var(--fs-md)/1.6 var(--font-mono); resize:vertical }
+.ex-launch { padding:10px 16px; overflow-wrap:anywhere; max-height:30vh; overflow:auto }
+.ex-launch small { margin-top:6px }
+.ex-launch pre { overflow:auto }
 .ex-error { padding:8px 16px; max-height:20vh; overflow:auto }
 .ex-chat { flex:1; overflow-wrap:anywhere }
 .ex-chat .agent-start { justify-content:safe center }

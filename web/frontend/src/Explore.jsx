@@ -43,7 +43,7 @@ export function useExplore(active, models) {
       const result = await api.explore(request, controller.signal);
       setData(result);
       if (request) open(result.selected);
-      if (action === "ask") setText("");
+      if (action === "ask" || action === "prototype") setText("");
       return result;
     } catch (e) {
       setError(e.name === "AbortError" ? "Stopped. Reload to check for a completed reply." : e.message);
@@ -71,7 +71,7 @@ export function ExploreList({ x }) {
       <summary>{f.title}</summary>
       {x.chats.filter(c => c.folder === f.id).map(c => <button key={c.id} disabled={!!x.busy}
         className="ex-item" aria-current={c === x.chat} onClick={() => x.open(c.id)}>
-        {c.title}<small>{c.branch} · {c.turns?.length || 0} answers</small>
+        {c.title}<small>{c.experiment ? c.retired ? "Retired experiment" : "Experiment" : c.branch} · {c.turns?.length || 0} answers</small>
       </button>)}
       <FolderAction x={x} action="thread" folder={f} label="+ Thread" />
       <FolderAction x={x} action="rename" folder={f} label="Rename" />
@@ -88,6 +88,7 @@ export function Explore({ x, phone }) {
   useEffect(() => {
     if (menu.current) menu.current.open = false;
   }, [chat, busy, x.selected, x.tab]);
+  const experiment = chat?.experiment;
   const tab = x.folder ? x.tab : "Chat";
   return <main className="ex-pane">
     {phone && <details ref={menu} className="ex-menu"><summary>Explore · Workspace</summary><ExploreList x={x} /></details>}
@@ -100,6 +101,8 @@ export function Explore({ x, phone }) {
     {error && <div className="ex-error" role="alert">{error}</div>}
     {tab === "Documents" && <ResearchDocs x={x} md={md} />}
     {tab === "Chat" && <>
+    {x.folder && !experiment && <div className="ex-launch"><FolderAction x={x} action="experiment" label="+ Experiment from this commit" /></div>}
+    {experiment && <Experiment key={chat.id} x={x} />}
     <ExploreChat x={x} phone={phone}
       saveFinding={x.folder && (q => x.editPaper({
         title: q.text.slice(0,64), text: q.answer + "\n\n_Source commit " + q.commit + "_", dirty: true
@@ -119,11 +122,34 @@ function FolderAction({ x, action, folder, label }) {
   }}>
     {move && <select aria-label="Destination" name="folder"><option value="">New investigation</option>
       {x.folders.map(f => <option key={f.id} value={f.id}>{f.title}</option>)}</select>}
-    <input name="title" aria-label="Name" autoFocus maxLength={80} required placeholder={action === "thread" ? "Thread name" : "Investigation name"}
+    <input name="title" aria-label="Name" autoFocus maxLength={80} required placeholder={action === "experiment" ? "Experiment name" : action === "thread" ? "Thread name" : "Investigation name"}
       defaultValue={rename ? folder.title : move ? x.chat.title : ""} />
-    {!move && !rename && <select name="branch" aria-label="Local branch" defaultValue={x.selected}>
+    {!move && !rename && action !== "experiment" && <select name="branch" aria-label="Local branch" defaultValue={x.selected}>
       {Object.keys(x.tips).map(name => <option key={name}>{name}</option>)}</select>}
-    <div><button disabled={!!x.busy} className="btn ex-primary">Save</button>
+    <div><button disabled={!!x.busy} className="btn ex-primary">{action === "experiment" ? "Create worktree" : "Save"}</button>
       <button type="button" className="btn" onClick={() => setEditing(false)}>Cancel</button></div>
   </form>;
+}
+
+function Experiment({ x }) {
+  const [status, setStatus] = useState("");
+  const { chat, busy } = x;
+  async function inspect() {
+    try { setStatus((await api.experimentStatus(chat.id)).status || "No changes"); }
+    catch (e) { setStatus(e.message); }
+  }
+  if (chat.retired) return <div className="ex-launch">Checkout retired · branch retained</div>;
+  return <div className="ex-launch">
+    <div className="ex-tools">
+      <button className="btn" disabled={!!busy} onClick={() => x.terminal(chat.id).catch(e => setStatus(e.message))}>Open terminal</button>
+      <button className="btn" disabled={!!busy} onClick={inspect}>Check changes</button>
+      <button className="btn" disabled={!!busy} onClick={() => x.editPaper({ title:chat.title + " results", dirty:true,
+        text:"## " + chat.title + "\n\nBranch " + chat.branch + " from " + chat.commit + "\n\n" + status })}>Record results</button>
+      <button className="btn" disabled={!!busy} onClick={() => {
+        if (window.confirm("Close any experiment terminals first. Remove this clean checkout? Its branch and research history will be kept.")) x.run("retire");
+      }}>Retire checkout</button>
+    </div>
+    <small>{chat.experiment}</small>
+    {status && <pre>{status}</pre>}
+  </div>;
 }
