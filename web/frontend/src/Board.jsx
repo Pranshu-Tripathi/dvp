@@ -1,4 +1,5 @@
 import { createContext, Fragment, useCallback, useContext, useEffect, useId, useMemo, useRef, useState } from "react";
+import { GitHubActions } from "./GitHubActions.jsx";
 import { TicketDiscord } from "./TicketDiscord.jsx";
 import { TicketPromptPin } from "./PromptLibrary.jsx";
 import { JiraImportButton, JiraLink } from "./JiraImport.jsx";
@@ -1788,6 +1789,7 @@ function CodeTab({ t, remote, docs, versions, changes, commits, models, drives, 
             <strong>{githubState(t).text}</strong>
           </div>
           <PRSummary t={t} />
+          <GitHubActions t={t} drives={drives} act={act} />
         </section>
       )}
       <Review t={t} models={models} drives={drives} act={act} onSession={onSession} />

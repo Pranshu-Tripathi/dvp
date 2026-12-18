@@ -274,6 +274,9 @@ export const api = {
   nothing: (id, close, note = "") => req(`/api/board/${encodeURIComponent(id)}/nothing`, { method: "POST", body: JSON.stringify({ close, note }) }),
   editSuggestion:(id, sid, title, request) =>
     req(`/api/board/${encodeURIComponent(id)}/suggestions/${encodeURIComponent(sid)}`, { method: "PATCH", body: JSON.stringify({ title, request }) }),
+  ticketGitHub: (id) => req(`/api/board/${encodeURIComponent(id)}/github`),
+  ticketPRAction: (id, action, head, base) =>
+    req(`/api/board/${encodeURIComponent(id)}/github`, { method: "POST", body: JSON.stringify({ action, head, base }) }),
   // publishTicket pushes the ticket's branch and opens its pull request.
   publishTicket: (id) => req(`/api/board/${encodeURIComponent(id)}/publish`, { method: "POST", body: "{}" }),
   // askGuide has the lead reviewer of a settled round write a walkthrough of the branch.

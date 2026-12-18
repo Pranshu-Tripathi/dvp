@@ -1037,6 +1037,10 @@ func (s *Server) moveTicket(id, stage, note string) (store.Ticket, error) {
 	}
 	s.boardMu.Lock()
 	defer s.boardMu.Unlock()
+	return s.moveTicketLocked(id, stage, note)
+}
+
+func (s *Server) moveTicketLocked(id, stage, note string) (store.Ticket, error) {
 	t, err := s.board.Get(id)
 	if err != nil || t.Stage == stage {
 		return t, err

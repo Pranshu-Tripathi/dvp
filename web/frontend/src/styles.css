@@ -13262,3 +13262,35 @@ a.board-pr:hover {
   margin-bottom: 4px;
   overflow-wrap: anywhere;
 }
+
+.board-pr-tools {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-block: 10px;
+}
+
+.board-pr-tools .btn {
+  white-space: normal;
+  height: auto;
+  overflow-wrap: anywhere;
+  max-width: 100%;
+}
+
+.board-pr-list {
+  padding: 6px 0;
+  border-top: 1px solid var(--border-soft);
+  overflow-wrap: anywhere;
+}
+
+.board-pr-list summary {
+  cursor: pointer;
+  font-weight: 500;
+}
+
+.board-pr-list > div {
+  padding: 6px;
+  white-space: pre-wrap;
+  max-height: 200px;
+  overflow: auto;
+}
