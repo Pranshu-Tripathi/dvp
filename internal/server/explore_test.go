@@ -183,3 +183,27 @@ esac`), 0755); err != nil {
 		t.Fatal(ticket)
 	}
 }
+
+func TestExploreSwitchCheckpoint(t *testing.T) {
+	r := newTrunkRepo(t)
+	root := r.s.repo.Root
+	base := r.git(root, "rev-parse", "HEAD")
+	r.git(root, "switch", "-c", "feature")
+	r.write(filepath.Join(root, "shared.txt"), "feature\n")
+	r.git(root, "commit", "-am", "change")
+	tip := r.git(root, "rev-parse", "HEAD")
+	space := workspace{Chats: []*conversation{{ID: "legacy", Branch: "main", Commit: base, Turns: []question{{Text: "before", Commit: base}}}}}
+	if err := r.s.saveExplore(&space); err != nil {
+		t.Fatal(err)
+	}
+	in := exploreRequest{Version: space.Version, Action: "context", Chat: "legacy", Branch: "main"}
+	for _, invalid := range []string{"main~1", "--help", tip, tip[:7]} {
+		in.Commit = invalid
+		exploreCall(t, r.s, in, 400)
+	}
+	in.Branch, in.Commit = "feature", base
+	chat := exploreCall(t, r.s, in, 200).Chats[0]
+	if chat.Branch != "feature" || chat.Commit != base || chat.Turns[0].Branch != "main" || chat.Turns[0].Commit != base || r.git(root, "rev-parse", "HEAD") != tip {
+		t.Fatalf("changed historical or working context: %+v", chat)
+	}
+}
