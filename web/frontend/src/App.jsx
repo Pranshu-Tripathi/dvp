@@ -1862,8 +1862,8 @@ export default function App() {
     },
     [setTermId, switchMode],
   );
-  explore.terminal = async id => {
-    const t = await api.experimentTerminal(id);
+  explore.terminal = async (id, artifact = false) => {
+    const t = await (artifact ? api.publishArtifact(id) : api.experimentTerminal(id));
     await loadTerms();
     openTerminal(t.id);
   };
