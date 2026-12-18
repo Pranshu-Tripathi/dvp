@@ -2174,8 +2174,9 @@ export default function AgentView({
   // repository: a file it names is that worktree's copy, not this checkout's.
   const worktree = session?.cwd?.startsWith(root + "/.dv/worktrees/") ? session.cwd.slice(root.length + 1) + "/" : "";
   const inWorktree = (e) => {
-    const a = worktree && e.target.closest?.("a.path-link");
-    if (!a?.dataset.path || !onOpenFile) return;
+    if (!worktree || !onOpenFile) return;
+    const a = e.target.closest?.("a.path-link");
+    if (!a?.dataset.path) return;
     e.preventDefault();
     e.stopPropagation();
     const p = a.dataset.path;
