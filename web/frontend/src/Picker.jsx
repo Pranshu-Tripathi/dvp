@@ -49,14 +49,14 @@ export function useModelMenu(models, current) {
 // terminal's /model has them. onPick is given { model } or { effort }; with
 // usual, picking the effort picked again leaves it to the model. The list
 // itself is edited in Settings, Models, unless fixed says it can't be.
-export function ModelPicker({ label, models, model, efforts, effort, onPick, usual, fixed, className = "composer-pick" }) {
+export function ModelPicker({ label, models, model, efforts, effort, onPick, usual, fixed, disabled, className = "composer-pick" }) {
   const [open, setOpen] = useState(false);
   const ref = useDismiss(open, () => setOpen(false));
   const room = useRoom(open, ref);
   const levels = useMemo(() => [...new Set(models.map((m) => m.efforts?.join(" ")).filter(Boolean))], [models]);
   return (
     <div className="model-menu" ref={ref}>
-      <button className={cx("mini", className)} onClick={() => setOpen((o) => !o)} title="Model and effort">
+      <button disabled={disabled} className={cx("mini", className)} onClick={() => setOpen((o) => !o)} title="Model and effort">
         {label}
         {effort && <span className="composer-effort">{EFFORTS[effort] || effort}</span>}
         <IconChevronDown size={10} />
@@ -145,7 +145,7 @@ export function useRoom(open, ref, down = false) {
 // turns the menu to the panel. button is its button's class; down opens it
 // downwards, as from a header. search, its placeholder, puts a box over a long
 // list that narrows it by what is typed, Enter taking the first left.
-export function Picker({ label, title, choices, value, onPick, gear, button = "mini", down = false, search }) {
+export function Picker({ label, title, choices, value, onPick, gear, button = "mini", down = false, search, more, disabled }) {
   const [open, setOpen] = useState(false);
   const [setting, setSetting] = useState(false);
   const [q, setQ] = useState("");
@@ -160,7 +160,7 @@ export function Picker({ label, title, choices, value, onPick, gear, button = "m
   };
   return (
     <div className="model-menu" ref={ref}>
-      <button className={button} onClick={() => (setOpen((o) => !o), setSetting(false))} title={title}>
+      <button className={button} disabled={disabled} onClick={() => (setOpen((o) => !o), setSetting(false))} title={title}>
         {label}
         <IconChevronDown size={10} />
       </button>
@@ -204,6 +204,7 @@ export function Picker({ label, title, choices, value, onPick, gear, button = "m
                   row
                 );
               })}
+          {!setting && more}
         </div>
       )}
     </div>
