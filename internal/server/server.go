@@ -333,6 +333,7 @@ func (s *Server) Handler(base string) http.Handler {
 	mux.HandleFunc("POST /api/board", Guarded(s.handleAddTicket))
 	mux.HandleFunc("GET /api/prompt-library", Guarded(s.handlePromptLibrary))
 	mux.HandleFunc("POST /api/prompt-library/preview", Guarded(s.handlePreviewPrompts))
+	mux.HandleFunc("POST /api/prompt-library/edit", Guarded(s.handleEditPrompt))
 	mux.HandleFunc("POST /api/prompt-library/apply", Guarded(s.handleApplyPrompts))
 	mux.HandleFunc("POST /api/jira/preview", Guarded(s.handleJiraPreview))
 	mux.HandleFunc("POST /api/jira/import", Guarded(s.handleJiraImport))

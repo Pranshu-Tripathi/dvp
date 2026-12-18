@@ -244,6 +244,7 @@ export const api = {
 
   // board: { tickets, version, drives, templates, base }; drives is whether this dv runs its agents.
   board: () => req("/api/board"),
+  editPrompt: (data) => req("/api/prompt-library/edit", { method: "POST", body: JSON.stringify(data) }),
   promptLibrary: () => req("/api/prompt-library"),
   previewPrompts: (source) => req("/api/prompt-library/preview", { method: "POST", body: JSON.stringify(source) }),
   applyPrompts: (id, groups) => req("/api/prompt-library/apply", { method: "POST", body: JSON.stringify({ id, groups }) }),
