@@ -17,6 +17,7 @@ import (
 )
 
 type question struct {
+	exploreChoice
 	Text   string `json:"text"`
 	Answer string `json:"answer"`
 	Commit string `json:"commit"`
@@ -33,6 +34,7 @@ type workspace struct {
 	Chats   []*conversation `json:"chats"`
 }
 type exploreRequest struct {
+	exploreChoice
 	Version, Action, Chat, Branch, Text string
 }
 
@@ -151,11 +153,15 @@ func (s *Server) exploreAction(ctx context.Context, space *workspace, in explore
 			chat = &conversation{ID: rand.Text(), Branch: in.Branch, Commit: commit, Title: string(title[:min(72, len(title))])}
 			space.Chats = append([]*conversation{chat}, space.Chats...)
 		}
-		answer, err := s.askExplore(ctx, chat, in.Text)
+		pick, err := in.exploreChoice.resolve(s.modelsFor(""))
 		if err != nil {
 			return "", err
 		}
-		chat.Turns = append(chat.Turns, question{Text: in.Text, Answer: answer, Commit: chat.Commit})
+		answer, err := s.askExplore(ctx, chat, pick, in.Text)
+		if err != nil {
+			return "", err
+		}
+		chat.Turns = append(chat.Turns, question{exploreChoice: pick, Text: in.Text, Answer: answer, Commit: chat.Commit})
 	default:
 		return "", errors.New("unknown Explore action")
 	}
