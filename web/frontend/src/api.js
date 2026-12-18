@@ -277,8 +277,8 @@ export const api = {
   ticketGitHub: (id) => req(`/api/board/${encodeURIComponent(id)}/github`),
   ticketPRAction: (id, action, head, base) =>
     req(`/api/board/${encodeURIComponent(id)}/github`, { method: "POST", body: JSON.stringify({ action, head, base }) }),
-  // publishTicket pushes the ticket's branch and opens its pull request.
-  publishTicket: (id) => req(`/api/board/${encodeURIComponent(id)}/publish`, { method: "POST", body: "{}" }),
+  boardBases: () => req("/api/board/bases"),
+  publishTicket: (id, request) => req(`/api/board/${encodeURIComponent(id)}/publish`, { method: "POST", body: JSON.stringify(request) }),
   // askGuide has the lead reviewer of a settled round write a walkthrough of the branch.
   askGuide: (id) => req(`/api/board/${encodeURIComponent(id)}/guide`, { method: "POST", body: "{}" }),
   // codeComments: [{ file, start, end, side, quote, text }], to the builder.

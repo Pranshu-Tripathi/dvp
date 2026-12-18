@@ -52,7 +52,7 @@ export function GitHubActions({ t, drives, act }) {
       <div className="board-pr-tools">
         {canAct && (t.merging ? button("cancel", "Cancel merge approval", "Stop DV from merging this PR?") : (
           <>
-            {g.base && (data?.head || g.headSha) && <>
+            {!t.stackOn && g.base && (data?.head || g.headSha) && <>
               {button("rebase", "Rebase onto " + g.base, "Rewrite this branch on " + g.base + " and push with a lease? Changed commits return to Your review.")}
               {button("merge-base", "Merge base into branch", "Merge " + g.base + " into this branch and push the result for your review?")}
             </>}

@@ -58,10 +58,20 @@ func (s *Server) sliceParent(t store.Ticket) (store.Ticket, bool) {
 }
 
 // baseOf is what a ticket's branch is made from and compared with: its
-// parent's branch for a slice, else the trunk.
+// parent's branch for a slice, pinned parent commit for a stack, or the selected remote branch.
 func (s *Server) baseOf(t store.Ticket) string {
 	if p, ok := s.sliceParent(t); ok && p.Branch != "" {
 		return p.Branch
+	}
+	if t.StackOn != "" && t.Base != "" {
+		return t.Base
+	}
+	if branch := ticketBaseBranch(t); branch != "" && branch != s.repo.DefaultBranch() {
+		ref := "refs/remotes/origin/" + branch
+		if s.repo.RefExists(ref) || t.Base == "" {
+			return ref
+		}
+		return t.Base
 	}
 	return s.baseRef(false)
 }
@@ -186,7 +196,7 @@ func (s *Server) startSlices(views []ticketView) {
 		if done {
 			t, err := s.board.Update(v.ID, func(x *store.Ticket) error { x.Status = "Bringing the slices together"; return nil })
 			if err == nil {
-				_, err = s.startRole(t, roleBuilder, t.Worktree, integrationPrompt(t, len(v.Children), s.baseRef(false)))
+				_, err = s.startRole(t, roleBuilder, t.Worktree, integrationPrompt(t, len(v.Children), s.baseOf(t)))
 			}
 			if err != nil {
 				s.board.Update(v.ID, func(x *store.Ticket) error { x.Problem = err.Error(); return nil })

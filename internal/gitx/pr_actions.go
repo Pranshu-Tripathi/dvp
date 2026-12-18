@@ -143,21 +143,19 @@ func (r *Repo) cleanTicketBranch(branch, head string) error {
 
 // UpdatePRBranch builds the candidate in an isolated, detached worktree.
 // Conflicts or a rejected push leave the ticket checkout as it was.
-func (r *Repo) UpdatePRBranch(pr *PR, rebase bool, onto string) (string, error) {
+func (r *Repo) UpdatePRBranch(pr *PR, rebase bool, oldBase string) (string, error) {
 	if err := r.cleanTicketBranch(pr.Head, pr.HeadSHA); err != nil {
 		return "", err
 	}
-	if err := r.ValidBranch(pr.Base); err != nil {
-		return "", err
-	}
+
 	if pr.Base == pr.Head || pr.BaseSHA == "" {
 		return "", errors.New("missing or invalid PR base")
 	}
-	if _, err := gitRemoteIn(r.Root, time.Minute, "fetch", "--no-tags", "origin", "+refs/heads/"+pr.Base+":refs/remotes/origin/"+pr.Base); err != nil {
+	tip, err := r.FetchBranchTip(pr.Base)
+	if err != nil {
 		return "", err
 	}
-	tip, err := r.run("rev-parse", "refs/remotes/origin/"+pr.Base)
-	if err != nil || strings.TrimSpace(tip) != pr.BaseSHA {
+	if tip != pr.BaseSHA {
 		return "", errors.New("base moved during fetch. Refresh and retry")
 	}
 	tmp, err := os.MkdirTemp("", "dv-pr-*")
@@ -173,11 +171,11 @@ func (r *Repo) UpdatePRBranch(pr *PR, rebase bool, onto string) (string, error) 
 	args := []string{"merge", "--no-edit", pr.BaseSHA}
 	if rebase {
 		args = []string{"-c", "rebase.updateRefs=false", "rebase", "--rebase-merges", "--no-autostash"}
-		if onto != "" {
-			if _, err = r.run("merge-base", "--is-ancestor", onto, pr.HeadSHA); err != nil {
+		if oldBase != "" {
+			if _, err = r.run("merge-base", "--is-ancestor", oldBase, pr.HeadSHA); err != nil {
 				return "", errors.New("old stack base is no longer an ancestor")
 			}
-			args = append(args, "--onto", pr.BaseSHA, onto)
+			args = append(args, "--onto", pr.BaseSHA, oldBase)
 		} else {
 			args = append(args, pr.BaseSHA)
 		}
@@ -196,15 +194,39 @@ func (r *Repo) UpdatePRBranch(pr *PR, rebase bool, onto string) (string, error) 
 	if err = r.cleanTicketBranch(pr.Head, pr.HeadSHA); err != nil {
 		return "", err
 	}
-	ref := "refs/heads/" + pr.Head
-	if _, err = gitRemoteIn(r.Root, 2*time.Minute, "push", "--force-with-lease="+ref+":"+pr.HeadSHA, "origin", oid+":"+ref); err != nil {
-		return "", err
+	if pr.Number != 0 {
+		ref := "refs/heads/" + pr.Head
+		if _, err = gitRemoteIn(r.Root, 2*time.Minute, "push", "--force-with-lease="+ref+":"+pr.HeadSHA, "origin", oid+":"+ref); err != nil {
+			return "", err
+		}
 	}
 	if err = r.cleanTicketBranch(pr.Head, pr.HeadSHA); err == nil {
 		_, err = gitIn(r.Root, time.Minute, "reset", "--keep", oid)
 	}
 	if err != nil {
+		if pr.Number == 0 {
+			return "", err
+		}
 		return oid, fmt.Errorf("pushed %s, but the local worktree needs syncing: %w", oid, err)
 	}
 	return oid, nil
+}
+
+// FetchBranchTip fetches the exact target, including branches outside the
+// remote's default fetch refspec.
+func (r *Repo) FetchBranchTip(branch string) (string, error) {
+	if err := r.ValidBranch(branch); err != nil {
+		return "", err
+	}
+	ref := "refs/remotes/origin/" + branch
+	if _, err := gitRemoteIn(r.Root, time.Minute, "fetch", "--no-tags", "origin", "+refs/heads/"+branch+":"+ref); err != nil {
+		return "", err
+	}
+	oid, err := r.run("rev-parse", ref)
+	return strings.TrimSpace(oid), err
+}
+
+func (r *Repo) RetargetPR(n int, base string) error {
+	_, err := runGH(r.Root, 30*time.Second, "pr", "edit", strconv.Itoa(n), "--base", base)
+	return err
 }

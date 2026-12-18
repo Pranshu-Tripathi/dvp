@@ -155,6 +155,17 @@ DV retain their original IDs and worktree paths. Importing only reads Jira.
 
 ## GitHub access on the board
 
+Choose a **Base branch** on a new ticket or an unstarted Inbox ticket.
+DV uses the selected branch on origin for the worktree, agent instructions,
+review diff and pull request. Leave it on the default branch to follow the
+repository setting when work starts.
+
+Before opening a PR, confirm the source and base and check the commit and
+file counts. You can change the base here. If the new target lacks history
+from the original base, **Rebase locally and review** replays the ticket's
+commits without publishing. Check the new diff and open the PR again.
+Canceling the preview leaves the ticket and branch unchanged.
+
 Drag a ticket from **Your review** into **GitHub** or choose **Open pull request**
 to publish without approving a merge. The GitHub column tracks the base,
 checks, review decision and merge blockers. Existing published tickets in
@@ -179,6 +190,23 @@ settings. Your checkout keeps its configured SSH remote.
 Run `gh auth status --hostname github.com` as the user who starts the hub to
 check the active account. It needs read access to fetch the repository and
 write access to publish a ticket branch.
+
+## Stacked pull requests
+
+In **Base branch**, choose a parent under **Stack on a pull request**. The
+parent needs an open PR on this board. Starting the child uses the published
+parent branch and pins that commit for the diff and agent reviews. Opening
+the child PR targets the parent branch. Unlike **Waits for**, this lets
+you start work immediately.
+
+Open a ticket to see its PR stack and jump between levels. When the parent
+changes, use **Restack** in Your review or GitHub. DV replays the child
+commits above the saved base. An unpublished child stays local. A published
+child pushes with a lease. Merge the bottom PR first, then use **Restack
+and retarget** on its direct children to move them to the merged PR's base.
+Repeat up the stack, one ticket per confirmation. DV disables merge approval
+for a stacked child until retargeted. If GitHub rejects a retarget after a
+push, the ticket retains the stack link so you can retry.
 
 ## Project prompts and skills
 

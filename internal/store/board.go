@@ -59,6 +59,10 @@ type Ticket struct {
 	Split  bool   `json:"split,omitempty"`
 	Status string `json:"status,omitempty"`
 	Parent string `json:"parent,omitempty"`
+	// StackOn names a published ticket. Base pins its head for this child's diff.
+	StackOn string `json:"stackOn,omitempty"`
+	// BaseBranch is the chosen remote branch. Base stores the commit the agents saw.
+	BaseBranch string `json:"baseBranch,omitempty"`
 	// After is the tickets this one waits on, by ID; one merged stops counting.
 	After []string `json:"after,omitempty"`
 	// From is the ticket this one was filed from as a follow-up: related work
@@ -642,6 +646,9 @@ func (b *Board) Update(id string, change func(*Ticket) error) (Ticket, error) {
 	if err := change(&t); err != nil {
 		return Ticket{}, err
 	}
+	if old := b.doc.Tickets[i]; old.StackOn != t.StackOn && t.StackOn != "" && (old.Stage != "inbox" || old.Branch != "") {
+		return Ticket{}, TicketError("choose a stack before starting the ticket")
+	}
 	t.Title = strings.TrimSpace(t.Title)
 	t.Labels = cleanLabels(t.Labels)
 	if err := b.check(&t); err != nil {
@@ -682,6 +689,11 @@ func (b *Board) Delete(id string) error {
 	if i < 0 {
 		return fmt.Errorf("%w: %s", ErrNoTicket, id)
 	}
+	for _, child := range b.doc.Tickets {
+		if child.StackOn == id {
+			return TicketError("retarget stacked tickets before deleting their base")
+		}
+	}
 	delete(b.doc.Discord, id)
 	b.doc.Tickets = slices.Delete(b.doc.Tickets, i, i+1)
 	for _, t := range b.doc.Tickets {
@@ -720,6 +732,21 @@ func (b *Board) check(t *Ticket) error {
 		return TicketError(fmt.Sprintf("priority %q is not one of urgent, high, low, or none for normal", t.Priority))
 	case !slices.Contains(TicketRisks, t.Risk):
 		return TicketError(fmt.Sprintf("risk %q is not one of high, low, or none for normal", t.Risk))
+	}
+	if t.StackOn != "" && t.BaseBranch != "" {
+		return TicketError("choose a base branch or a stack parent")
+	}
+	if t.StackOn != "" {
+		p := b.find(t.StackOn)
+		if p == nil || p.ID == t.ID || p.PR == 0 || p.Branch == "" {
+			return TicketError("choose another published ticket as a stack base")
+		}
+		if old := b.find(t.ID); (old == nil || old.StackOn != t.StackOn) && (p.Archived || p.Stage == "merged" || p.GitHub.State == "closed") {
+			return TicketError("choose an open stack base")
+		}
+		if slices.Contains(t.After, t.StackOn) {
+			return TicketError("a stacked ticket cannot also wait for its base to merge")
+		}
 	}
 	for _, a := range t.After {
 		if a == t.ID {
