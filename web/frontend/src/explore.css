@@ -11,6 +11,13 @@
 .ex-bar { padding:12px 16px; border-bottom:1px solid var(--border-soft); overflow-wrap:anywhere }
 .ex-bar code { color:var(--fg-2); font:var(--fs-xs) var(--font-mono) }
 .ex-pane :is(select,textarea,input) { color:var(--fg); padding:8px; border:1px solid var(--border); border-radius:var(--r-md); font:inherit; background:var(--bg); max-width:100%; min-width:0 }
+.ex-pane :is(select,input), .ex-list :is(select,input) { height:auto; min-height:var(--ctl-h) }
+.ex-options { display:flex; gap:16px; margin-bottom:8px }
+.ex-options label { display:flex; align-items:center; gap:6px; color:var(--fg-2); font-size:var(--fs-sm); min-width:0 }
+.ex-options label:first-child { max-width:60% }
+.ex-options select { padding:5px 8px; text-overflow:ellipsis }
+.phone .ex-options { display:grid; grid-template-columns:minmax(0,3fr) minmax(0,2fr); gap:8px }
+.phone .ex-options label { display:grid; gap:3px; max-width:100% }
 .ex-scroll { min-height:0; flex:1; overflow:auto; padding:0 18px }
 .ex-turn,.ex-intro,.ex-compose { width:min(100%,800px); margin:auto; overflow-wrap:anywhere }
 .ex-intro { margin:14vh auto 0; max-width:500px; text-align:center }
