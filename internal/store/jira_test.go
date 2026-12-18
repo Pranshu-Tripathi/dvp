@@ -50,7 +50,7 @@ func TestJiraImportsAreAtomicAndKeepBoardIdentity(t *testing.T) {
 	}
 }
 
-func TestJiraKeysShareTheBoardIDNamespace(t *testing.T) {
+func TestLocalTicketIDsReserveJiraNamespace(t *testing.T) {
 	b, err := OpenBoard(t.TempDir(), "", "TEAM")
 	if err != nil {
 		t.Fatal(err)
@@ -65,12 +65,12 @@ func TestJiraKeysShareTheBoardIDNamespace(t *testing.T) {
 			t.Fatalf("local ticket %q, want %q: %v", tk.ID, want, err)
 		}
 	}
-	local("TEAM-1")
+	local("TEAM-L1")
 	if n, err := b.ImportJira([]Ticket{issue("100", "TEAM-2"), issue("101", "LONG_PROJECT-380")}); err != nil || n != 2 {
 		t.Fatal(n, err)
 	}
-	local("TEAM-3")
-	if n, err := b.ImportJira([]Ticket{issue("102", "TEAM-90"), issue("103", "TEAM-1")}); n != 0 || !errors.Is(err, ErrTicketIDInUse) {
+	local("TEAM-L2")
+	if n, err := b.ImportJira([]Ticket{issue("102", "TEAM-90"), issue("103", "TEAM-2")}); n != 0 || !errors.Is(err, ErrTicketIDInUse) {
 		t.Fatal(n, err)
 	}
 	if _, err := b.Get("TEAM-90"); !errors.Is(err, ErrNoTicket) {
@@ -81,7 +81,7 @@ func TestJiraKeysShareTheBoardIDNamespace(t *testing.T) {
 			t.Fatalf("accepted invalid key %q", key)
 		}
 	}
-	local("TEAM-4")
+	local("TEAM-L3")
 }
 
 func TestJiraReimportKeepsLegacyTicketReferences(t *testing.T) {
@@ -116,4 +116,36 @@ func TestJiraReimportKeepsLegacyTicketReferences(t *testing.T) {
 	if plan, err := b.Doc(legacy.ID, "plan"); err != nil || plan != "Existing plan\n" {
 		t.Fatal(plan, err)
 	}
+}
+
+func TestHierarchicalTicketIDs(t *testing.T) {
+	dir := t.TempDir()
+	b, err := OpenBoard(dir, "", "bunsen")
+	if err != nil {
+		t.Fatal(err)
+	}
+	add := func(ticket Ticket, want string) {
+		t.Helper()
+		ticket.Title = "Work"
+		got, err := b.Add(ticket)
+		if err != nil || got.ID != want {
+			t.Fatalf("got %s, want %s: %v", got.ID, want, err)
+		}
+	}
+	const root = "BUNSEN-1443"
+	add(Ticket{Jira: &JiraSource{Key: root, ID: "42"}}, root)
+	add(Ticket{Parent: root}, root+".1")
+	add(Ticket{Parent: root + ".1", Slice: 1}, root+".1.1")
+	add(Ticket{Parent: root}, root+".2")
+	if err := b.Delete(root + ".2"); err != nil {
+		t.Fatal(err)
+	}
+	b, err = OpenBoard(dir, "", "bunsen")
+	if err != nil {
+		t.Fatal(err)
+	}
+	add(Ticket{Parent: root}, root+".3")
+	add(Ticket{From: root}, "BUNSEN-L1")
+	add(Ticket{Parent: "BUNSEN-L1"}, "BUNSEN-L1.1")
+	add(Ticket{Jira: &JiraSource{Key: "BUNSEN-1", ID: "43"}}, "BUNSEN-1")
 }

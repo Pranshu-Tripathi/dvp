@@ -143,7 +143,10 @@ narrow it, or supply a full JQL query to replace the default search. A successfu
 preview saves these settings on this repository’s board and shows up to 100 matches.
 Select issues and click **Import to Inbox**. A newly imported ticket uses its Jira
 issue key (for example, `SEAM-380`) as its DV ID and keeps the Jira link,
-summary, and description. Locally created tickets keep the board’s numbering.
+summary, and description. New local tickets use a separate sequence such as `SEAM-L1`, leaving
+`SEAM-1` available for Jira. Splits and plan slices share a counter per parent
+(`SEAM-380.1`, `SEAM-380.2`, `SEAM-380.2.1` for a nested part). Deleting
+a part does not release its number. Existing IDs are unchanged.
 The preview flags keys already used by a different ticket on this board.
 
 Repeat imports recognize issues by Jira site and immutable issue ID, even after

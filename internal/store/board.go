@@ -166,10 +166,10 @@ type Question struct {
 type Round struct {
 	// Kind is "main" for the check of what the trunk brought in as the
 	// branch caught up with it, "" for a review of the branch.
-	Kind      string    `json:"kind,omitempty"`
-	Templates []string  `json:"templates"`
-	Model     string    `json:"model,omitempty"`
-	Session   string    `json:"session,omitempty"` // the lead reviewer's, fresh each round; it writes the guide
+	Kind      string   `json:"kind,omitempty"`
+	Templates []string `json:"templates"`
+	Model     string   `json:"model,omitempty"`
+	Session   string   `json:"session,omitempty"` // the lead reviewer's, fresh each round; it writes the guide
 	// Reviews are the round's reviewers, one per focus, working side by side;
 	// the first is the lead. A round from before had one, for every focus.
 	Reviews  []Review  `json:"reviews,omitempty"`
@@ -259,11 +259,12 @@ type Finding struct {
 type boardDoc struct {
 	Discord map[string][]DiscordMilestone `json:"discord,omitempty"`
 
-	Jira    JiraConfig `json:"jira,omitzero"`
-	Format  int        `json:"format"`
-	Prefix  string     `json:"prefix"`
-	Next    int        `json:"next"`
-	Tickets []*Ticket  `json:"tickets"`
+	Jira     JiraConfig     `json:"jira,omitzero"`
+	Format   int            `json:"format"`
+	Prefix   string         `json:"prefix"`
+	Next     int            `json:"next"`
+	ChildSeq map[string]int `json:"childSeq,omitempty"`
+	Tickets  []*Ticket      `json:"tickets"`
 }
 
 // SetAsidePlanReview keeps the current plan review among the earlier ones, for
@@ -577,9 +578,24 @@ func (b *Board) appendTicket(t Ticket) (Ticket, error) {
 			return Ticket{}, fmt.Errorf("%w: %s", ErrTicketIDInUse, source.Key)
 		}
 		t.Jira, t.ID = &source, source.Key
+	} else if t.Parent != "" {
+		// Keep the high-water mark even after deletion or a parent reimport.
+		// Copy on write so Add can roll back a failed board save.
+		seq := maps.Clone(b.doc.ChildSeq)
+		if seq == nil {
+			seq = make(map[string]int)
+		}
+		for {
+			seq[t.Parent]++
+			t.ID = fmt.Sprintf("%s.%d", t.Parent, seq[t.Parent])
+			if b.find(t.ID) == nil {
+				break
+			}
+		}
+		b.doc.ChildSeq = seq
 	} else {
 		for {
-			t.ID = fmt.Sprintf("%s-%d", b.doc.Prefix, b.doc.Next)
+			t.ID = fmt.Sprintf("%s-L%d", b.doc.Prefix, b.doc.Next)
 			b.doc.Next++
 			if b.find(t.ID) == nil {
 				break

@@ -21,7 +21,7 @@ func TestBoardIsSharedAndNumbersTickets(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if first.ID != "MYREPO-1" || first.Stage != "inbox" || first.Started != "inbox" || first.Title != "Abort pulls over budget" {
+	if first.ID != "MYREPO-L1" || first.Stage != "inbox" || first.Started != "inbox" || first.Title != "Abort pulls over budget" {
 		t.Fatalf("added %+v", first)
 	}
 	// A worktree's dv, named after its own folder, keeps the board's prefix.
@@ -30,7 +30,7 @@ func TestBoardIsSharedAndNumbersTickets(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if second.ID != "MYREPO-2" || second.Started != "plan" {
+	if second.ID != "MYREPO-L2" || second.Started != "plan" {
 		t.Fatalf("b added %+v", second)
 	}
 	if got := a.List(); len(got) != 2 {
