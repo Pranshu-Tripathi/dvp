@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -17,6 +18,7 @@ import (
 )
 
 type question struct {
+	Branch string `json:"branch"`
 	exploreChoice
 	Text   string `json:"text"`
 	Answer string `json:"answer"`
@@ -46,7 +48,7 @@ type workspace struct {
 }
 type exploreRequest struct {
 	exploreChoice
-	Version, Action, Chat, Branch, Text, Title, Folder, Document string
+	Version, Action, Chat, Branch, Commit, Text, Title, Folder, Document string
 }
 
 func (s *Server) exploreDir() string { return filepath.Join(s.repo.CommonDir, "dv", "explore") }
@@ -60,7 +62,31 @@ func (s *Server) workspace() (workspace, error) {
 	if err == nil {
 		err = json.Unmarshal(data, &space)
 	}
+	// Older conversations could only change commit, never branch.
+	for _, chat := range space.Chats {
+		for i := range chat.Turns {
+			if chat.Turns[i].Branch == "" {
+				chat.Turns[i].Branch = chat.Branch
+			}
+		}
+	}
 	return space, err
+}
+
+var checkpointID = regexp.MustCompile("^[a-f0-9]{40}([a-f0-9]{24})?$")
+
+func (s *Server) checkpoint(ctx context.Context, tip, commit string) (string, error) {
+	if tip == "" {
+		return "", errors.New("choose a local branch")
+	}
+	if commit == "" || commit == tip {
+		return tip, nil
+	}
+	if !checkpointID.MatchString(commit) || len(commit) != len(tip) ||
+		exec.CommandContext(ctx, "git", "-C", s.repo.Root, "merge-base", "--is-ancestor", commit, tip).Run() != nil {
+		return "", errors.New("checkpoint is not on this local branch")
+	}
+	return commit, nil
 }
 
 // A hub can open the same project through several linked worktrees.
@@ -240,6 +266,15 @@ func (s *Server) exploreAction(ctx context.Context, space *workspace, in explore
 		if err := s.retireExperiment(ctx, chat); err != nil {
 			return "", err
 		}
+	case "context":
+		if chat == nil || chat.Experiment != "" {
+			return "", errors.New("select a read-only conversation")
+		}
+		commit, err := s.checkpoint(ctx, tips[in.Branch], in.Commit)
+		if err != nil {
+			return "", err
+		}
+		chat.Branch, chat.Commit = in.Branch, commit
 	case "refresh":
 		if chat == nil || chat.Experiment != "" || tips[chat.Branch] == "" {
 			return "", errors.New("branch no longer available")
@@ -255,9 +290,9 @@ func (s *Server) exploreAction(ctx context.Context, space *workspace, in explore
 			return "", errors.New("enter a question up to 32 KiB")
 		}
 		if chat == nil {
-			commit := tips[in.Branch]
-			if commit == "" {
-				return "", errors.New("choose a local branch")
+			commit, err := s.checkpoint(ctx, tips[in.Branch], in.Commit)
+			if err != nil {
+				return "", err
 			}
 			title := []rune(strings.Join(strings.Fields(in.Text), " "))
 			chat = &conversation{ID: rand.Text(), Branch: in.Branch, Commit: commit, Title: string(title[:min(72, len(title))])}
@@ -271,7 +306,7 @@ func (s *Server) exploreAction(ctx context.Context, space *workspace, in explore
 		if err != nil {
 			return "", err
 		}
-		chat.Turns = append(chat.Turns, question{exploreChoice: pick, Text: in.Text, Answer: answer, Commit: chat.Commit})
+		chat.Turns = append(chat.Turns, question{Branch: chat.Branch, exploreChoice: pick, Text: in.Text, Answer: answer, Commit: chat.Commit})
 	default:
 		return "", errors.New("unknown Explore action")
 	}
