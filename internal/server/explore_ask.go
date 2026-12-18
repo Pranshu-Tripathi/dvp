@@ -67,7 +67,7 @@ func extractSources(src *tar.Reader, dir string) error {
 	}
 }
 
-func (s *Server) askExplore(ctx context.Context, chat *conversation, text string, research researchContext) (string, error) {
+func (s *Server) askExplore(ctx context.Context, chat *conversation, pick exploreChoice, text string, research researchContext) (string, error) {
 	dir, err := os.MkdirTemp("", "dv-ask-")
 	if err != nil {
 		return "", err
@@ -85,6 +85,7 @@ func (s *Server) askExplore(ctx context.Context, chat *conversation, text string
 	cmd := exec.CommandContext(ctx, "claude", "-p", "--restricted", "--safe-mode", "--strict-mcp-config", "--no-session-persistence", "--tools", "Read,Grep,Glob", "--permission-mode", "dontAsk", "--system-prompt", system)
 	cmd.Dir = dir
 	cmd.Env = append(os.Environ(), "CLAUDE_CODE_DISABLE_ARTIFACT=1")
+	pick.configure(cmd)
 	cmd.Stdin = bytes.NewReader(prompt)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
