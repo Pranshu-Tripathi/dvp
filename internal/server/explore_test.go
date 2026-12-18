@@ -139,3 +139,47 @@ case "$*" in *Write,Edit*acceptEdits*) echo prototype > result.txt;echo done;; *
 		t.Fatal("lost experiment branch")
 	}
 }
+
+func TestExploreHandoff(t *testing.T) {
+	tmp, err := filepath.EvalSymlinks(os.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("TMPDIR", tmp)
+	r := newTrunkRepo(t)
+	a := exploreCall(t, r.s, exploreRequest{Action: "folder", Title: "Scaling", Branch: "main"}, 200)
+	in := exploreRequest{Action: "jira", Chat: a.Chats[0].ID, Folder: a.Folders[0].ID, Version: a.Version, Text: "ABC-123"}
+	fake := filepath.Join(os.Getenv("PATH"), "acli")
+	if err := os.WriteFile(fake, []byte(`#!/bin/sh
+case "$*" in
+ "jira auth status") echo "Site: example.atlassian.net";;
+ "jira workitem view ABC-123 --json --fields summary") echo '{"key":"ABC-123","fields":{"summary":"Explore scaling"}}';;
+ *) exit 2;;
+esac`), 0755); err != nil {
+		t.Fatal(err)
+	}
+	a = exploreCall(t, r.s, in, 200)
+	if a.Folders[0].Jira.Summary != "Explore scaling" {
+		t.Fatal("wrong issue")
+	}
+	in.Version, in.Action, in.Text = a.Version, "conclude", "No change"
+	a = exploreCall(t, r.s, in, 200)
+	if len(r.s.board.List()) != 0 {
+		t.Fatal("unexpected board work")
+	}
+	in.Version, in.Action, in.Text, in.Title = a.Version, "document", "original", "Design"
+	b := exploreCall(t, r.s, in, 200)
+	doc := b.Folders[0].Documents[0]
+	body := `{"revision":"` + doc.History[0].ID + `","title":"Deliver"}`
+	w := httptest.NewRecorder()
+	r.s.handleExploreHandoff(w, httptest.NewRequest("POST", "/", bytes.NewBufferString(body)))
+	if w.Code != 200 {
+		t.Fatal(w.Body.String())
+	}
+	in.Version, in.Document, in.Text = b.Version, doc.ID, "updated"
+	exploreCall(t, r.s, in, 200)
+	ticket := r.s.board.List()[0]
+	if ticket.Stage != "inbox" || ticket.Worktree != "" || ticket.Design.Text != "original" || !bytes.Contains([]byte(r.s.planPromptFor(ticket)), []byte("original")) {
+		t.Fatal(ticket)
+	}
+}

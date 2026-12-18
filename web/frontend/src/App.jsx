@@ -15,6 +15,7 @@ import { PRPalette } from "./PullRequests.jsx";
 import { setPaths } from "./links.js";
 import AgentView, { attachKey, ModelsSettings, RESUME } from "./Agent.jsx";
 import TerminalView, { leavesArrows, useTerminals } from "./Terminal.jsx";
+import { ExploreTarget } from "./ResearchHandoff.jsx";
 import { Explore, useExplore } from "./Explore.jsx";
 import BoardView, {
   CommitRange, commitRev, Guide, GuideStep, pickOf, readRange, stepAim, stepPlaces, stretchOf, UNCOMMITTED, useBoard, useCommitRange, useGuideMarks, useTicketGuide, worktreeAt,
@@ -2878,6 +2879,7 @@ export default function App() {
 
   if (phoneApp) {
     return (
+      <ExploreTarget.Provider value={id => { explore.open(id); switchMode("explore"); }}>
       <AttachTarget.Provider value={attachTarget}>
         <Notices phone />
         {worktreeOpen && <WorktreeSession repo={meta.repo} from={meta.head?.branch || meta.head?.sha || "HEAD"} onClose={() => setWorktreeOpen(false)} />}
@@ -2951,11 +2953,13 @@ export default function App() {
         </Suspense>
         {overlays}
       </AttachTarget.Provider>
+      </ExploreTarget.Provider>
     );
   }
 
   return (
-    <AttachTarget.Provider value={attachTarget}>
+    <ExploreTarget.Provider value={id => { explore.open(id); switchMode("explore"); }}>
+      <AttachTarget.Provider value={attachTarget}>
     {/* Out of the page's grid, whose rows are the header's and the rest's. */}
     <Notices />
     {worktreeOpen && <WorktreeSession repo={meta.repo} from={meta.head?.branch || meta.head?.sha || "HEAD"} onClose={() => setWorktreeOpen(false)} />}
@@ -3110,6 +3114,7 @@ export default function App() {
       {overlays}
     </div>
     </AttachTarget.Provider>
+      </ExploreTarget.Provider>
   );
 }
 

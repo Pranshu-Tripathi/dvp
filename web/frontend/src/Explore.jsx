@@ -3,6 +3,7 @@ import MarkdownIt from "markdown-it";
 import { Markdown } from "./links.js";
 import { IconBranch, IconRefresh } from "./icons.jsx";
 import { api } from "./api.js";
+import { ResearchHandoff } from "./ResearchHandoff.jsx";
 import { ResearchDocs } from "./ResearchDocs.jsx";
 import "./explore.css";
 
@@ -72,7 +73,7 @@ export function ExploreList({ x }) {
     <FolderAction x={x} action="folder" label="+ Investigation" />
     {x.folders.length > 0 && <h4>Investigations</h4>}
     {x.folders.map(f => <details key={f.id} open={f === x.folder}>
-      <summary>{f.title}</summary>
+      <summary>{f.title}{f.conclusion && " · Concluded"}</summary>
       {x.chats.filter(c => c.folder === f.id).map(c => <button key={c.id} disabled={!!x.busy}
         className="ex-item" aria-current={c === x.chat} onClick={() => x.open(c.id)}>
         {c.title}<small>{c.experiment ? c.retired ? "Retired experiment" : "Experiment" : c.branch} · {c.turns?.length || 0} answers</small>
@@ -115,9 +116,10 @@ export function Explore({ x, phone }) {
       <button className="btn" aria-label="Reload local branches and history" title="Reload local branches and history" disabled={!!busy} onClick={() => run("load")}><IconRefresh size={14} /></button>
       {chat && !x.folder && <FolderAction x={x} action="promote" label="Move to investigation" />}
     </header>
-    {x.folder && <div className="ex-tabs">{["Chat", "Documents"].map(name =>
+    {x.folder && <div className="ex-tabs">{["Chat", "Documents", "Outcome"].map(name =>
       <button key={name} aria-pressed={tab === name} onClick={() => x.setTab(name)}>{name}</button>)}</div>}
     {error && <div className="ex-error" role="alert">{error}</div>}
+    {tab === "Outcome" && <ResearchHandoff key={x.folder.id} x={x} />}
     {tab === "Documents" && <ResearchDocs x={x} md={md} />}
     {tab === "Chat" && <>
     {x.folder && !experiment && <div className="ex-launch"><FolderAction x={x} action="experiment" label="+ Experiment from this commit" /></div>}

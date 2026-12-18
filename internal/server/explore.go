@@ -22,9 +22,11 @@ type question struct {
 	Commit string `json:"commit"`
 }
 type investigation struct {
-	Documents []*researchDocument `json:"documents,omitempty"`
-	ID        string              `json:"id"`
-	Title     string              `json:"title"`
+	Jira       *researchIssue      `json:"jira,omitempty"`
+	Conclusion string              `json:"conclusion,omitempty"`
+	Documents  []*researchDocument `json:"documents,omitempty"`
+	ID         string              `json:"id"`
+	Title      string              `json:"title"`
 }
 type conversation struct {
 	Experiment string     `json:"experiment,omitempty"`
@@ -185,6 +187,22 @@ func (s *Server) exploreAction(ctx context.Context, space *workspace, in explore
 		}
 		chat.Folder = folder.ID
 
+	case "jira", "conclude":
+		if folder == nil || chat == nil || folder.ID != chat.Folder {
+			return "", errors.New("select an investigation")
+		}
+		if in.Action == "jira" {
+			issue, err := s.researchIssue(ctx, strings.TrimSpace(in.Text))
+			if err != nil {
+				return "", err
+			}
+			folder.Jira = issue
+		} else {
+			if len(in.Text) > 8192 {
+				return "", errors.New("limit the conclusion to 8 KiB")
+			}
+			folder.Conclusion = strings.TrimSpace(in.Text)
+		}
 	case "document":
 		if folder == nil || chat == nil || folder.ID != chat.Folder {
 			return "", errors.New("select an investigation thread")

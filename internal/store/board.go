@@ -32,7 +32,16 @@ var TicketRisks = []string{"high", "", "low"}
 
 // Ticket is one piece of work on a repository's board. What its agents write -
 // the full ticket and the plan - are Markdown files in its folder, not fields.
+type DesignPin struct {
+	Folder   string `json:"folder"`
+	Chat     string `json:"chat"`
+	Title    string `json:"title"`
+	Revision string `json:"revision"`
+	Text     string `json:"text"`
+}
+
 type Ticket struct {
+	Design    DesignPin       `json:"design,omitzero"`
 	GitHub    PRStatus        `json:"github,omitzero"`
 	Discord   *DiscordChannel `json:"discord,omitempty"`
 	PromptPin *PromptPin      `json:"promptPin,omitempty"`
