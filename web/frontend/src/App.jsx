@@ -1861,6 +1861,11 @@ export default function App() {
     },
     [setTermId, switchMode],
   );
+  explore.terminal = async id => {
+    const t = await api.experimentTerminal(id);
+    await loadTerms();
+    openTerminal(t.id);
+  };
   const closeTerminal = useCallback(
     (id) =>
       api.closeTerminal(id).then(

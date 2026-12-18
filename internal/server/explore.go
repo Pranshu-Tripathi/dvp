@@ -27,12 +27,14 @@ type investigation struct {
 	Title     string              `json:"title"`
 }
 type conversation struct {
-	Folder string     `json:"folder,omitempty"`
-	ID     string     `json:"id"`
-	Title  string     `json:"title"`
-	Branch string     `json:"branch"`
-	Commit string     `json:"commit"`
-	Turns  []question `json:"turns"`
+	Experiment string     `json:"experiment,omitempty"`
+	Retired    bool       `json:"retired,omitempty"`
+	Folder     string     `json:"folder,omitempty"`
+	ID         string     `json:"id"`
+	Title      string     `json:"title"`
+	Branch     string     `json:"branch"`
+	Commit     string     `json:"commit"`
+	Turns      []question `json:"turns"`
 }
 type workspace struct {
 	Folders []*investigation `json:"folders"`
@@ -188,12 +190,30 @@ func (s *Server) exploreAction(ctx context.Context, space *workspace, in explore
 			return "", errors.New("select an investigation thread")
 		}
 		return chat.ID, s.saveDocument(folder, in, chat.Commit)
+	case "experiment":
+		if chat == nil || chat.Folder == "" || chat.Experiment != "" || title == "" || len(title) > 120 {
+			return "", errors.New("name the experiment from an investigation thread")
+		}
+		exp, err := s.createExperiment(chat, title)
+		if err != nil {
+			return "", err
+		}
+		space.Chats = append([]*conversation{exp}, space.Chats...)
+		return exp.ID, nil
+	case "retire":
+		if err := s.retireExperiment(ctx, chat); err != nil {
+			return "", err
+		}
 	case "refresh":
-		if chat == nil || tips[chat.Branch] == "" {
+		if chat == nil || chat.Experiment != "" || tips[chat.Branch] == "" {
 			return "", errors.New("branch no longer available")
 		}
 		chat.Commit = tips[chat.Branch]
-	case "ask":
+	case "ask", "prototype":
+		experiment := chat != nil && chat.Experiment != ""
+		if experiment != (in.Action == "prototype") {
+			return "", errors.New("use the experiment editor only inside an experiment")
+		}
 		in.Text = strings.TrimSpace(in.Text)
 		if in.Text == "" || len(in.Text) > 32768 {
 			return "", errors.New("enter a question up to 32 KiB")

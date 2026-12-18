@@ -47,7 +47,7 @@ export function useExplore(active) {
       const result = await api.explore(request, controller.signal);
       setData(result);
       if (request) open(result.selected);
-      if (action === "ask") setText("");
+      if (action === "ask" || action === "prototype") setText("");
       return result;
     } catch (e) {
       setError(e.name === "AbortError" ? "Stopped. Reload to check for a completed reply." : e.message);
@@ -75,7 +75,7 @@ export function ExploreList({ x }) {
       <summary>{f.title}</summary>
       {x.chats.filter(c => c.folder === f.id).map(c => <button key={c.id} disabled={!!x.busy}
         className="ex-item" aria-current={c === x.chat} onClick={() => x.open(c.id)}>
-        {c.title}<small>{c.branch} · {c.turns?.length || 0} answers</small>
+        {c.title}<small>{c.experiment ? c.retired ? "Retired experiment" : "Experiment" : c.branch} · {c.turns?.length || 0} answers</small>
       </button>)}
       <FolderAction x={x} action="thread" folder={f} label="+ Thread" />
       <FolderAction x={x} action="rename" folder={f} label="Rename" />
@@ -94,11 +94,13 @@ export function Explore({ x, phone }) {
     end.current?.scrollIntoView({ block: "nearest" });
     if (menu.current) menu.current.open = false;
   }, [chat, busy, x.selected]);
+  const experiment = chat?.experiment;
+  const working = busy === "ask" || busy === "prototype";
   const ask = e => {
     e.preventDefault();
-    if (!busy && text.trim() && selected) run("ask", { text });
+    if (!busy && text.trim() && selected) run(experiment ? "prototype" : "ask", { text });
   };
-  const moved = chat && chat.commit !== tips[selected];
+  const moved = chat && !experiment && chat.commit !== tips[selected];
   const tab = x.folder ? x.tab : "Chat";
   return <main className="ex-pane">
     {phone && <details ref={menu} className="ex-menu"><summary>Explore · Workspace</summary><ExploreList x={x} /></details>}
@@ -108,7 +110,7 @@ export function Explore({ x, phone }) {
       {chat ? <strong>{selected}</strong> : <select aria-label="Local branch" disabled={!!busy} value={selected} onChange={e => x.setBranch(e.target.value)}>
         {Object.keys(tips).map(name => <option key={name}>{name}</option>)}
       </select>}
-      <code>{(chat?.commit || tips[selected])?.slice(0,7)}</code>
+      <code>{experiment && "base "}{(chat?.commit || tips[selected])?.slice(0,7)}</code>
       {moved && (tips[selected] ? <button className="btn" disabled={!!busy} onClick={() => run("refresh")}>Use {tips[selected].slice(0,7)}</button> : "Branch deleted")}
       <button className="btn" aria-label="Reload local branches and history" title="Reload local branches and history" disabled={!!busy} onClick={() => run("load")}><IconRefresh size={14} /></button>
       {chat && !x.folder && <FolderAction x={x} action="promote" label="Move to investigation" />}
@@ -118,13 +120,15 @@ export function Explore({ x, phone }) {
     {error && <div className="ex-error" role="alert">{error}</div>}
     {tab === "Documents" && <ResearchDocs x={x} md={md} />}
     {tab === "Chat" && <>
+    {x.folder && !experiment && <div className="ex-launch"><FolderAction x={x} action="experiment" label="+ Experiment from this commit" /></div>}
+    {experiment && <Experiment key={chat.id} x={x} />}
     <section className="ex-scroll">
       {!chat && <div className="ex-intro">
         <small>Explore / Quick Ask</small>
         <h2>How does it work today?</h2>
         <p>{selected ? "Ask about a local commit. Claude reads a temporary snapshot without switching branches or editing files." : busy ? "Loading local branches…" : "No local branch available."}</p>
       </div>}
-      {chat && !chat.turns?.length && <div className="ex-intro"><h2>{chat.title}</h2>
+      {chat && !experiment && !chat.turns?.length && <div className="ex-intro"><h2>{chat.title}</h2>
         <p>Ask about this branch or compare approaches. Threads in this investigation share recent findings.</p></div>}
       {chat?.turns?.map((q,i) => <article className="ex-turn" key={i}>
         <div className="ex-question">{q.text}</div>
@@ -136,14 +140,14 @@ export function Explore({ x, phone }) {
       </article>)}
       <div ref={end} />
     </section>
-    <form className="ex-compose" onSubmit={ask}>
+    {!chat?.retired && <form className="ex-compose" onSubmit={ask}>
 
-      <textarea aria-label="Question" rows={3} placeholder="Ask about this branch…" disabled={busy === "ask"} value={text}
+      <textarea aria-label="Question" rows={3} placeholder={experiment ? "Describe a change to this prototype…" : "Ask about this branch…"} disabled={working} value={text}
         onChange={e => setText(e.target.value)} onKeyDown={e => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) ask(e); }} />
-      <footer>{busy === "ask" ? <><small role="status">Reading the snapshot…</small><button type="button" className="btn" onClick={x.stop}>Stop</button></> :
-        <><small>Read only · local snapshot</small><button className="btn ex-primary" disabled={!!busy || !selected || !text.trim()}>Ask</button></>}
+      <footer>{working ? <><small role="status">{experiment ? "Working in the experiment…" : "Reading the snapshot…"}</small><button type="button" className="btn" onClick={x.stop}>Stop</button></> :
+        <><small>{experiment ? "Claude can edit this worktree. Run commands in Terminal." : "Read only · local snapshot"}</small><button className="btn ex-primary" disabled={!!busy || !selected || !text.trim()}>{experiment ? "Edit prototype" : "Ask"}</button></>}
       </footer>
-    </form></>}
+    </form>}</>}
   </main>;
 }
 
@@ -159,11 +163,34 @@ function FolderAction({ x, action, folder, label }) {
   }}>
     {move && <select aria-label="Destination" name="folder"><option value="">New investigation</option>
       {x.folders.map(f => <option key={f.id} value={f.id}>{f.title}</option>)}</select>}
-    <input name="title" aria-label="Name" autoFocus maxLength={80} required placeholder={action === "thread" ? "Thread name" : "Investigation name"}
+    <input name="title" aria-label="Name" autoFocus maxLength={80} required placeholder={action === "experiment" ? "Experiment name" : action === "thread" ? "Thread name" : "Investigation name"}
       defaultValue={rename ? folder.title : move ? x.chat.title : ""} />
-    {!move && !rename && <select name="branch" aria-label="Local branch" defaultValue={x.selected}>
+    {!move && !rename && action !== "experiment" && <select name="branch" aria-label="Local branch" defaultValue={x.selected}>
       {Object.keys(x.tips).map(name => <option key={name}>{name}</option>)}</select>}
-    <div><button disabled={!!x.busy} className="btn ex-primary">Save</button>
+    <div><button disabled={!!x.busy} className="btn ex-primary">{action === "experiment" ? "Create worktree" : "Save"}</button>
       <button type="button" className="btn" onClick={() => setEditing(false)}>Cancel</button></div>
   </form>;
+}
+
+function Experiment({ x }) {
+  const [status, setStatus] = useState("");
+  const { chat, busy } = x;
+  async function inspect() {
+    try { setStatus((await api.experimentStatus(chat.id)).status || "No changes"); }
+    catch (e) { setStatus(e.message); }
+  }
+  if (chat.retired) return <div className="ex-launch">Checkout retired · branch retained</div>;
+  return <div className="ex-launch">
+    <div className="ex-tools">
+      <button className="btn" disabled={!!busy} onClick={() => x.terminal(chat.id).catch(e => setStatus(e.message))}>Open terminal</button>
+      <button className="btn" disabled={!!busy} onClick={inspect}>Check changes</button>
+      <button className="btn" disabled={!!busy} onClick={() => x.editPaper({ title:chat.title + " results", dirty:true,
+        text:"## " + chat.title + "\n\nBranch " + chat.branch + " from " + chat.commit + "\n\n" + status })}>Record results</button>
+      <button className="btn" disabled={!!busy} onClick={() => {
+        if (window.confirm("Close any experiment terminals first. Remove this clean checkout? Its branch and research history will be kept.")) x.run("retire");
+      }}>Retire checkout</button>
+    </div>
+    <small>{chat.experiment}</small>
+    {status && <pre>{status}</pre>}
+  </div>;
 }

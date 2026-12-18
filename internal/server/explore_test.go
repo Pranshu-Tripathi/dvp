@@ -103,3 +103,39 @@ func TestExploreDocuments(t *testing.T) {
 	in.Version, in.Document = c.Version, "../outside"
 	exploreCall(t, r.s, in, 400)
 }
+
+func TestExploreExperiment(t *testing.T) {
+	r := newTrunkRepo(t)
+	a := exploreCall(t, r.s, exploreRequest{Action: "folder", Title: "Scaling", Branch: "main"}, 200)
+	in := exploreRequest{Action: "experiment", Chat: a.Chats[0].ID, Title: "Try batching", Version: a.Version}
+	b := exploreCall(t, r.s, in, 200)
+	c := b.Chats[0]
+	if err := r.s.verifyExperiment(c); err != nil {
+		t.Fatal(err)
+	}
+	if r.git(c.Experiment, "rev-parse", "HEAD") != a.Chats[0].Commit {
+		t.Fatal("incorrect base")
+	}
+	if err := os.WriteFile(filepath.Join(os.Getenv("PATH"), "claude"), []byte(`#!/bin/sh
+case "$*" in *Write,Edit*acceptEdits*) echo prototype > result.txt;echo done;; *) exit 2;; esac`), 0755); err != nil {
+		t.Fatal(err)
+	}
+	in.Version, in.Chat, in.Text, in.Action = b.Version, c.ID, "try it", "ask"
+	exploreCall(t, r.s, in, 400)
+	in.Action = "prototype"
+	d := exploreCall(t, r.s, in, 200)
+	if _, err := os.Stat(filepath.Join(c.Experiment, "result.txt")); err != nil {
+		t.Fatal(err)
+	}
+	if r.git(r.s.repo.Root, "status", "--porcelain") != "" || len(r.s.ticketViews()) > 0 {
+		t.Fatal("affected main or board")
+	}
+	in.Version, in.Action = d.Version, "retire"
+	exploreCall(t, r.s, in, 400)
+	r.git(c.Experiment, "add", "result.txt")
+	r.git(c.Experiment, "commit", "-m", "save prototype")
+	e := exploreCall(t, r.s, in, 200)
+	if !e.Chats[0].Retired || !r.s.repo.HasBranch(c.Branch) {
+		t.Fatal("lost experiment branch")
+	}
+}
