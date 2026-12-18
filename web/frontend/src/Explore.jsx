@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import MarkdownIt from "markdown-it";
+import { EFFORTS, prettyModel, useModelMenu } from "./Picker.jsx";
 import { Markdown } from "./links.js";
 import { IconBranch, IconRefresh } from "./icons.jsx";
 import { api } from "./api.js";
@@ -13,7 +14,8 @@ md.renderer.rules.link_open = (tokens, i, options, env, self) => {
   return self.renderToken(tokens, i, options);
 };
 
-export function useExplore(active) {
+export function useExplore(active, models) {
+  const [pick, setPick] = useState({ model: "", effort: "" });
   const [data, setData] = useState({});
   const [id, setID] = useState("");
   const [branch, setBranch] = useState("");
@@ -63,7 +65,7 @@ export function useExplore(active) {
     setTab("Documents");
   }
   return { tab, setTab, paper, setPaper, editPaper, folders, folder, chats, chat, tips, selected, setBranch, open, run, busy, error, text: drafts[id] || "", setText,
-    stop: () => pending.current?.abort() };
+    models, pick, setPick, stop: () => pending.current?.abort() };
 }
 
 export function ExploreList({ x }) {
@@ -88,6 +90,9 @@ export function ExploreList({ x }) {
 
 export function Explore({ x, phone }) {
   const { chat, busy, error, run, text, setText, selected, tips } = x;
+  const choices = useModelMenu(x.models, x.pick.model).filter(m => !m.id.startsWith("agy/"));
+  const model = choices.find(m => m.id === x.pick.model);
+  const levels = model?.efforts || [];
   const end = useRef(null);
   const menu = useRef(null);
   useEffect(() => {
@@ -98,7 +103,7 @@ export function Explore({ x, phone }) {
   const working = busy === "ask" || busy === "prototype";
   const ask = e => {
     e.preventDefault();
-    if (!busy && text.trim() && selected) run(experiment ? "prototype" : "ask", { text });
+    if (!busy && text.trim() && selected) run(experiment ? "prototype" : "ask", { text, ...x.pick });
   };
   const moved = chat && !experiment && chat.commit !== tips[selected];
   const tab = x.folder ? x.tab : "Chat";
@@ -133,7 +138,8 @@ export function Explore({ x, phone }) {
         <p>Ask about this branch or compare approaches. Threads in this investigation share recent findings.</p></div>}
       {chat?.turns?.map((q,i) => <article className="ex-turn" key={i}>
         <div className="ex-question">{q.text}</div>
-        <small>Claude · {q.commit.slice(0,7)}</small>
+        <small>{x.models.find(m => m.id === q.model)?.label || prettyModel(q.model) || "Claude"}
+          {q.effort && " · " + (EFFORTS[q.effort] || q.effort)} · {q.commit.slice(0,7)}</small>
         <Markdown md={md} className="markdown agent-text" text={q.answer} />
         {x.folder && <button className="btn" onClick={() => x.editPaper({
           title: q.text.slice(0,64), text: q.answer + "\n\n_Source commit " + q.commit + "_", dirty: true
@@ -143,6 +149,25 @@ export function Explore({ x, phone }) {
     </section>
     {!chat?.retired && <form className="ex-compose" onSubmit={ask}>
 
+      <div className="ex-options">
+        <label>Model
+          <select aria-label="Model" value={x.pick.model} disabled={!!busy || !choices.length}
+            onChange={e => {
+              const next = choices.find(m => m.id === e.target.value);
+              x.setPick({ model: next.id, effort: next.efforts?.includes(x.pick.effort) ? x.pick.effort : "" });
+            }}>
+            {!model && <option value={x.pick.model}>{x.pick.model || "Default"}</option>}
+            {choices.map(m => <option key={m.id} value={m.id}>{m.label || m.id || "Default"}{m.tag && " · " + m.tag}</option>)}
+          </select>
+        </label>
+        <label>Effort
+          <select aria-label="Effort" value={x.pick.effort} disabled={!!busy || !levels.length}
+            onChange={e => x.setPick({ ...x.pick, effort: e.target.value })}>
+            <option value="">Default</option>
+            {levels.map(level => <option key={level} value={level}>{EFFORTS[level] || level}</option>)}
+          </select>
+        </label>
+      </div>
       <textarea aria-label="Question" rows={3} placeholder={experiment ? "Describe a change to this prototype…" : "Ask about this branch…"} disabled={working} value={text}
         onChange={e => setText(e.target.value)} onKeyDown={e => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) ask(e); }} />
       <footer>{working ? <><small role="status">{experiment ? "Working in the experiment…" : "Reading the snapshot…"}</small><button type="button" className="btn" onClick={x.stop}>Stop</button></> :
