@@ -208,7 +208,7 @@ export default function App() {
   // So does the Terminal view, which keeps the terminals it showed attached.
   const [termVisited, setTermVisited] = useState(mode === "terminal");
   if (mode === "terminal" && !termVisited) setTermVisited(true);
-  const explore = useExplore(mode === "explore");
+  const explore = useExplore(mode === "explore", agents[""].models);
   const [boardVisited, setBoardVisited] = useState(mode === "board");
   if (mode === "board" && !boardVisited) setBoardVisited(true);
   const [board, loadBoard, boardError] = useBoard(mode === "board" && !phoneApp);
@@ -1505,8 +1505,8 @@ export default function App() {
   }, [mode, loadSessions]);
   // The models come from asking Claude Code, which the first load sets off.
   useEffect(() => {
-    // The board picks its reviewers' models from the same list.
-    if ((mode !== "agent" && mode !== "board") || !agent.available || agent.models?.length) return;
+    // Board and Explore share the agent model list.
+    if ((mode !== "agent" && mode !== "board" && mode !== "explore") || !agent.available || agent.models?.length) return;
     const t = setTimeout(loadSessions, 500);
     return () => clearTimeout(t);
   }, [mode, agent, loadSessions]);
