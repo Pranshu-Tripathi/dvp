@@ -15,6 +15,7 @@ import { PRPalette } from "./PullRequests.jsx";
 import { setPaths } from "./links.js";
 import AgentView, { attachKey, ModelsSettings, RESUME } from "./Agent.jsx";
 import TerminalView, { leavesArrows, useTerminals } from "./Terminal.jsx";
+import { Explore, useExplore } from "./Explore.jsx";
 import BoardView, {
   CommitRange, commitRev, Guide, GuideStep, pickOf, readRange, stepAim, stepPlaces, stretchOf, UNCOMMITTED, useBoard, useCommitRange, useGuideMarks, useTicketGuide, worktreeAt,
 } from "./Board.jsx";
@@ -69,7 +70,7 @@ const NO_FILES = [];
 const RECENT_FILES = 10;
 const NO_ATTACHED = [];
 const NO_ATTACHED_BY = {};
-const MODES = ["diff", "code", "agent", "terminal", "board"];
+const MODES = ["diff", "code", "agent", "terminal", "board", "explore"];
 const FOLDER_MODES = ["code", "agent", "terminal"];
 
 // dialogUp is a dialog over the page, which has the keys; a board ticket's is
@@ -206,6 +207,7 @@ export default function App() {
   // So does the Terminal view, which keeps the terminals it showed attached.
   const [termVisited, setTermVisited] = useState(mode === "terminal");
   if (mode === "terminal" && !termVisited) setTermVisited(true);
+  const explore = useExplore(mode === "explore");
   const [boardVisited, setBoardVisited] = useState(mode === "board");
   if (mode === "board" && !boardVisited) setBoardVisited(true);
   const [board, loadBoard, boardError] = useBoard(mode === "board" && !phoneApp);
@@ -1183,7 +1185,7 @@ export default function App() {
     (next, at) => {
       const from = modeRef.current;
       if (next === from) return;
-      if ([next, from].some((m) => m === "agent" || m === "terminal" || m === "board")) return setMode(next);
+      if ([next, from].some((m) => m === "agent" || m === "terminal" || m === "board" || m === "explore")) return setMode(next);
       const a = at || captureAnchor(from === "diff" ? scrollRef.current : codeRef.current);
       if (next === "code") {
         const path = a?.path || activePath;
@@ -2879,7 +2881,7 @@ export default function App() {
         <Suspense fallback={null}>
           <Phone
             app={{
-              meta,
+              explore, meta,
               folder,
               mode,
               modes,
@@ -3035,6 +3037,7 @@ export default function App() {
             onRemove: removeSession,
             onRename: (id, title) => api.agentRename(id, title).then(loadSessions, (e) => say("Could not rename the session", e.message)),
           }}
+          explore={explore}
           board={{ board, openId: ticketOpen, onOpen: setTicketOpen, usage: planUsage }}
           guide={guided && mode === "diff" && !phoneApp && <Guide t={guided.t} guide={guided.guide} step={guideStep} onStep={setGuideStep} />}
           terminal={{
@@ -3072,6 +3075,7 @@ export default function App() {
             onNew={newTerminal}
           />
         )}
+        {mode === "explore" && <Explore x={explore} />}
         {boardVisited && (
           <BoardView
             active={mode === "board"}

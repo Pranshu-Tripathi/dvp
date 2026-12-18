@@ -1,0 +1,66 @@
+package server
+
+import (
+	"bytes"
+	"encoding/json"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+func exploreCall(t *testing.T, s *Server, in exploreRequest, want int) workspace {
+	t.Helper()
+	body, _ := json.Marshal(in)
+	w := httptest.NewRecorder()
+	s.handleExplore(w, httptest.NewRequest("POST", "/", bytes.NewReader(body)))
+	if w.Code != want {
+		t.Fatalf("%d %s", w.Code, w.Body.String())
+	}
+	var result struct{ Space workspace }
+	if err := json.Unmarshal(w.Body.Bytes(), &result); err != nil {
+		t.Fatal(err)
+	}
+	return result.Space
+}
+
+func TestExploreSnapshot(t *testing.T) {
+	r := newTrunkRepo(t)
+	root := r.s.repo.Root
+	fake := filepath.Join(os.Getenv("PATH"), "claude")
+	if err := os.WriteFile(fake, []byte(`#!/bin/sh
+case "$*" in *"--restricted"*"--tools Read,Grep,Glob"*) ;; *) exit 2;; esac
+[ ! -e .git ] && [ ! -e private ] || exit 3
+read -r line < shared.txt
+echo "$line"`), 0755); err != nil {
+		t.Fatal(err)
+	}
+	r.git(root, "switch", "-c", "other")
+	r.write(filepath.Join(root, "shared.txt"), "dirty\n")
+	r.write(filepath.Join(root, "private"), "private")
+	in := exploreRequest{Action: "ask", Branch: "main~1", Text: "first?"}
+	exploreCall(t, r.s, in, 400)
+	in.Branch = "main"
+	a := exploreCall(t, r.s, in, 200)
+	if a.Chats[0].Turns[0].Answer != "one" || r.git(root, "branch", "--show-current") != "other" {
+		t.Fatal(a)
+	}
+	exploreCall(t, r.s, in, 409)
+	r.git(root, "commit", "-am", "change")
+	r.git(root, "branch", "-f", "main", "HEAD")
+	in.Version, in.Chat = a.Version, a.Chats[0].ID
+	b := exploreCall(t, r.s, in, 200)
+	if b.Chats[0].Turns[1].Answer != "one" {
+		t.Fatal("unpinned")
+	}
+	in.Version, in.Action = b.Version, "refresh"
+	c := exploreCall(t, r.s, in, 200)
+	in.Version, in.Action = c.Version, "ask"
+	d := exploreCall(t, r.s, in, 200)
+	if d.Chats[0].Turns[2].Answer != "dirty" || d.Chats[0].Turns[0].Commit == d.Chats[0].Commit {
+		t.Fatal("refresh")
+	}
+	if tickets := r.s.ticketViews(); len(tickets) > 0 {
+		t.Fatal("unexpected tickets")
+	}
+}
