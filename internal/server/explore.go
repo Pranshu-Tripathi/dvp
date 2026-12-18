@@ -21,7 +21,12 @@ type question struct {
 	Answer string `json:"answer"`
 	Commit string `json:"commit"`
 }
+type investigation struct {
+	ID    string `json:"id"`
+	Title string `json:"title"`
+}
 type conversation struct {
+	Folder string     `json:"folder,omitempty"`
 	ID     string     `json:"id"`
 	Title  string     `json:"title"`
 	Branch string     `json:"branch"`
@@ -29,11 +34,12 @@ type conversation struct {
 	Turns  []question `json:"turns"`
 }
 type workspace struct {
-	Version string          `json:"version"`
-	Chats   []*conversation `json:"chats"`
+	Folders []*investigation `json:"folders"`
+	Version string           `json:"version"`
+	Chats   []*conversation  `json:"chats"`
 }
 type exploreRequest struct {
-	Version, Action, Chat, Branch, Text string
+	Version, Action, Chat, Branch, Text, Title, Folder string
 }
 
 func (s *Server) exploreDir() string { return filepath.Join(s.repo.CommonDir, "dv", "explore") }
@@ -131,7 +137,51 @@ func (s *Server) exploreAction(ctx context.Context, space *workspace, in explore
 	if in.Chat != "" && chat == nil {
 		return "", errors.New("unknown conversation")
 	}
+	var folder *investigation
+	for _, f := range space.Folders {
+		if f.ID == in.Folder {
+			folder = f
+			break
+		}
+	}
+	if in.Folder != "" && folder == nil {
+		return "", errors.New("unknown investigation")
+	}
+	title := strings.TrimSpace(in.Title)
 	switch in.Action {
+	case "folder", "thread", "rename":
+		if title == "" || len(title) > 240 {
+			return "", errors.New("choose a short name")
+		}
+		if in.Action == "rename" {
+			if folder == nil {
+				return "", errors.New("select an investigation")
+			}
+			folder.Title = title
+			return in.Chat, nil
+		}
+		if in.Action == "folder" {
+			folder = &investigation{ID: rand.Text(), Title: title}
+			space.Folders = append([]*investigation{folder}, space.Folders...)
+		}
+		if folder == nil || tips[in.Branch] == "" {
+			return "", errors.New("choose an investigation and a local branch")
+		}
+		chat = &conversation{ID: rand.Text(), Title: title, Folder: folder.ID, Branch: in.Branch, Commit: tips[in.Branch]}
+		space.Chats = append([]*conversation{chat}, space.Chats...)
+	case "promote":
+		if chat == nil || chat.Folder != "" {
+			return "", errors.New("choose a Quick Ask conversation")
+		}
+		if folder == nil {
+			if title == "" || len(title) > 240 {
+				return "", errors.New("choose a short name")
+			}
+			folder = &investigation{ID: rand.Text(), Title: title}
+			space.Folders = append([]*investigation{folder}, space.Folders...)
+		}
+		chat.Folder = folder.ID
+
 	case "refresh":
 		if chat == nil || tips[chat.Branch] == "" {
 			return "", errors.New("branch no longer available")
@@ -151,7 +201,7 @@ func (s *Server) exploreAction(ctx context.Context, space *workspace, in explore
 			chat = &conversation{ID: rand.Text(), Branch: in.Branch, Commit: commit, Title: string(title[:min(72, len(title))])}
 			space.Chats = append([]*conversation{chat}, space.Chats...)
 		}
-		answer, err := s.askExplore(ctx, chat, in.Text)
+		answer, err := s.askExplore(ctx, chat, in.Text, space.research(chat))
 		if err != nil {
 			return "", err
 		}
