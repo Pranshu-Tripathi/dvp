@@ -1,3 +1,4 @@
+import { Voice } from "./Voice.jsx";
 import { useEffect, useRef, useState } from "react";
 import { ExploreChat, md } from "./ExploreChat.jsx";
 import { api } from "./api.js";
@@ -109,6 +110,7 @@ export function Explore({ x, phone }) {
     {experiment && (phone ? <details className="ex-experiment"><summary>Experiment controls</summary>
       <Experiment key={chat.id} x={x} /></details> : <Experiment key={chat.id} x={x} />)}
     <ExploreChat x={x} phone={phone}
+      voice={<Voice key={chat?.id || "quick"} disabled={!!busy} value={x.text} change={x.setText} />}
       saveFinding={x.folder && (q => x.editPaper({
         title: q.text.slice(0,64), text: q.answer + "\n\n_Source commit " + q.commit + "_", dirty: true
       }))} /></>}

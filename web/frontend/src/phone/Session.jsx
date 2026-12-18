@@ -1,3 +1,4 @@
+import { Voice } from "../Voice.jsx";
 // A session's screen in the phone app: its bar, the message box and its
 // sheets, the answers to a request over the box, and the ways through a long
 // conversation. AgentView keeps the state and does the work; these draw it.
@@ -174,7 +175,7 @@ function copy(text) {
 // While a request waits, the box is the note that goes with the answer, and
 // the answers sit over it in the dock.
 export function Composer({
-  name, draft, onDraft, inputRef, onPaste, placeholder, canSend, onSend, onStop, stop, lost,
+  voiceKey, name, draft, onDraft, inputRef, onPaste, placeholder, canSend, onSend, onStop, stop, lost,
   extras, model, effort, mode, onModel, onMode, onAttach,
   asking, said, dockRef, offered, onOffer, chips,
 }) {
@@ -210,6 +211,7 @@ export function Composer({
               <Icon name="plus" />
             </button>
           )}
+          <Voice key={voiceKey} value={draft} change={onDraft} />
           <textarea
             ref={inputRef}
             value={draft}

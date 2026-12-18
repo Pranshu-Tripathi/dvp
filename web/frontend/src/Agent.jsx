@@ -1,3 +1,4 @@
+import { Voice } from "./Voice.jsx";
 import { ComposerCard, ConversationStart, PromptText, Reply, SendButton } from "./Conversation.jsx";
 import { createContext, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -1921,6 +1922,7 @@ export default function AgentView({
         />
         {commandNote}
         <div className="composer-bar">
+          {!readOnly && <Voice key={id} value={draft} change={setDraft} />}
           <AddImages
             onFiles={() => fileRef.current.click()}
             onPaste={() => pasteImages().then((files) => (files.length ? addFiles(files) : setError("There is no image to paste."))).catch((e) => setError(e.message))}
@@ -2059,6 +2061,7 @@ export default function AgentView({
   ];
   const phoneBox = phone && (
     <PhoneComposer
+      voiceKey={noting ? ask.id : id}
       name={name}
       draft={noting ? noted.note || "" : draft}
       onDraft={noting ? (note) => setDrafts((d) => ({ ...d, [ask.id]: { ...d[ask.id], note } })) : setDraft}
