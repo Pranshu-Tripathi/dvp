@@ -274,7 +274,7 @@ func TestRiskSetsTheReviewAndLowRiskMergesWhereAllowed(t *testing.T) {
 		t.Fatal("a low-risk ticket merged where the repository doesn't allow it")
 	}
 	r.s.prefs.Set(autoMergeLowPref, json.RawMessage("true"), nil)
-	if got := settle(); !got.Merging || got.Stage != "review" || got.PR != 7 {
+	if got := settle(); !got.Merging || got.Stage != "github" || got.PR != 7 {
 		t.Fatalf("a low-risk ticket with a clean review where it is allowed: %+v", got)
 	}
 }
@@ -287,7 +287,7 @@ func TestFailedCIOnAnApprovedBranchGoesToItsBuilder(t *testing.T) {
 	s := r.s
 	tk := r.ticketOn("feature", "review", "feature.txt", "new\n")
 	approved := func() {
-		s.board.Update(tk.ID, func(x *store.Ticket) error { x.Stage, x.Merging, x.PR = "review", true, 7; return nil })
+		s.board.Update(tk.ID, func(x *store.Ticket) error { x.Stage, x.Merging, x.PR = "github", true, 7; return nil })
 	}
 	approved()
 
@@ -315,7 +315,7 @@ func TestFailedCIOnAnApprovedBranchGoesToItsBuilder(t *testing.T) {
 	s.followPRs()
 	approved()
 	s.followPRs()
-	if got, _ = s.board.Get(tk.ID); got.Stage != "review" || got.Merging || got.Problem == "" || got.CIFixes != 2 {
+	if got, _ = s.board.Get(tk.ID); got.Stage != "github" || got.Merging || got.Problem == "" || got.CIFixes != 2 {
 		t.Fatalf("CI failing again after two fixes: %+v", got)
 	}
 }
@@ -1185,7 +1185,7 @@ func TestApprovingCatchesUpWithAMovedTrunk(t *testing.T) {
 	if _, err := s.saveGuide(got, `{"steps":[{"part":"users","title":"x","file":"feature.txt","start":1,"end":1,"say":"x"}]}`); err != nil {
 		t.Fatal(err)
 	}
-	if got, _ = s.board.Get(clean.ID); got.Stage != "review" || !got.Merging || got.CatchUp != nil {
+	if got, _ = s.board.Get(clean.ID); got.Stage != "github" || !got.Merging || got.CatchUp != nil {
 		t.Fatalf("caught up cleanly, the approval didn't stand: %+v", got)
 	}
 	// Approved before it had a pull request, standing opens it.
@@ -1612,5 +1612,39 @@ func TestATicketWaitsForOthersButNeverInALoop(t *testing.T) {
 	}
 	if got, _ := s.board.Get(c.ID); len(got.After) != 1 || got.After[0] != b.ID {
 		t.Fatalf("after taking one off: %v", got.After)
+	}
+}
+
+func TestGitHubStageMonitorsWithoutApproving(t *testing.T) {
+	r := newTrunkRepo(t)
+	s := r.s
+	fakeGH(t, `{"number":7,"state":"OPEN","baseRefName":"release","reviewDecision":"CHANGES_REQUESTED","mergeable":"CONFLICTING","statusCheckRollup":[{"state":"FAILURE"}]}`)
+	tk := r.ticketOn("published", "review", "example", "change")
+	got, err := s.moveTicket(tk.ID, "github", "")
+	if err != nil || got.PR != 7 || got.Merging || got.Stage != "github" {
+		t.Fatal(got, err)
+	}
+	s.followPRs()
+	got, _ = s.board.Get(tk.ID)
+	if got.Stage != "github" || got.Merging || got.CI != "failing" || got.FixingCI || got.GitHub.Base != "release" || got.GitHub.Review != "changes" || !got.GitHub.Conflicts {
+		t.Fatal(got)
+	}
+	fakeGH(t, `{"number":7,"state":"CLOSED"}`)
+	s.followPRs()
+	if got, _ = s.board.Get(tk.ID); got.Stage != "github" || got.GitHub.State != "closed" {
+		t.Fatal(got)
+	}
+	fakeGH(t, `{"number":7,"state":"MERGED"}`)
+	s.followPRs()
+	if got, _ = s.board.Get(tk.ID); got.Stage != "merged" {
+		t.Fatal(got)
+	}
+}
+
+func TestGitHubStageRequiresReviewedWork(t *testing.T) {
+	s := boardServer(t)
+	tk, _ := s.board.Add(store.Ticket{Title: "unstarted"})
+	if _, err := s.moveTicket(tk.ID, "github", ""); err == nil {
+		t.Fatal("published inbox ticket")
 	}
 }

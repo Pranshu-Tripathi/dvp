@@ -167,7 +167,11 @@ func Refresh(dir, trunk string) (from, to string, clean bool, err error) {
 }
 
 // MergePR squashes pull request n into its base.
-func (r *Repo) MergePR(n int) error {
-	_, err := runGH(r.Root, time.Minute, "pr", "merge", strconv.Itoa(n), "--squash")
+func (r *Repo) MergePR(n int, head string) error {
+	args := []string{"pr", "merge", strconv.Itoa(n), "--squash"}
+	if head != "" {
+		args = append(args, "--match-head-commit", head)
+	}
+	_, err := runGH(r.Root, time.Minute, args...)
 	return err
 }

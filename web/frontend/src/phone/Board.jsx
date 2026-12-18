@@ -8,7 +8,7 @@ import { JiraImportButton, JiraLink } from "../JiraImport.jsx";
 import { api } from "../api.js";
 import { cx } from "../util.js";
 import {
-  allLabels, byPriority, canView, cardState, countSlices, createTicket, Doc, firstView, Foot, isQuiet, PriorityMark, LABEL, LabelEditor, Labels, needsYou, NewTicket, NothingNote, PRBadge, StageAge, Related, SendBack, STAGE_VIEW, stageAgent, startEarly, stageAgents, STAGES, StateGlyph, Steps, Suggested, useBoard, useTicket,
+  allLabels, byPriority, canView, cardState, countSlices, createTicket, Doc, firstView, Foot, isQuiet, PriorityMark, LABEL, LabelEditor, Labels, needsYou, NewTicket, NothingNote, PRBadge, PRSummary, StageAge, Related, SendBack, STAGE_VIEW, stageAgent, startEarly, stageAgents, STAGES, StateGlyph, Steps, Suggested, useBoard, useTicket,
 } from "../Board.jsx";
 import { useBack } from "./back.js";
 import { Icon } from "./icons.jsx";
@@ -50,7 +50,7 @@ export default function PhoneBoard({ shown, models, onOpenSession, onOpenFile })
       (t) =>
         (archived ? t.archived : !t.archived) &&
         (!labelFilter.length || labelFilter.some((l) => t.labels?.includes(l))) &&
-        (!q || [t.id, t.jira?.key, t.title, t.request, ...(t.labels || [])].join("\n").toLowerCase().includes(q)),
+        (!q || [t.id, t.jira?.key, t.pr && "#" + t.pr, t.title, t.request, ...(t.labels || [])].join("\n").toLowerCase().includes(q)),
     )
     .map((t) => ({ t, s: cardState(t, byId) }));
   const needs = rows.filter(({ s, t }) => needsYou(s) && !t.archived);
@@ -75,6 +75,7 @@ export default function PhoneBoard({ shown, models, onOpenSession, onOpenFile })
           <StageAge t={t} />
         </span>
         <span className="p-ticket-title">{t.title}</span>
+        {t.stage === "github" && <PRSummary t={t} />}
         {s && !t.archived && (
           <span className={cx("board-state", s.kind)}>
             <StateGlyph kind={s.kind} />

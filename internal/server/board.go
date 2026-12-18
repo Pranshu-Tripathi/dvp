@@ -149,7 +149,7 @@ func ownerOf(t store.Ticket) string {
 			return roleReviewer
 		}
 		return roleBuilder
-	case "review", "merged":
+	case "review", "github", "merged":
 		return roleBuilder
 	}
 	return ""
@@ -194,7 +194,7 @@ func roleStage(t store.Ticket, role string) string {
 	case rolePlanner, rolePlanReviewer:
 		return "plan"
 	case roleBuilder:
-		if t.Stage == "review" || t.Stage == "merged" {
+		if atReview(t) || t.Stage == "merged" {
 			return t.Stage
 		}
 	}
@@ -300,7 +300,7 @@ func (s *Server) handleBoard(w http.ResponseWriter, r *http.Request) {
 		"tickets": s.ticketViews(), "version": version, "drives": s.drivesBoard(),
 		"templates": ReviewTemplates, "base": s.repo.DefaultBranch(), "remote": s.repo.Origin() != nil,
 		"picks": s.newTicketPicks(),
-		"jira": s.board.JiraConfig(),
+		"jira":  s.board.JiraConfig(),
 	})
 }
 
@@ -436,21 +436,8 @@ func (s *Server) closeUnchanged(t store.Ticket) (store.Ticket, error) {
 // handlePublish is the reader opening the ticket's pull request: the branch
 // pushed, and the builder's description put up for anyone to see.
 func (s *Server) handlePublish(w http.ResponseWriter, r *http.Request) {
-	if !s.drivesBoard() {
-		writeErr(w, http.StatusConflict, errNotDriver)
-		return
-	}
-	s.boardMu.Lock()
-	defer s.boardMu.Unlock()
-	t, err := s.board.Get(r.PathValue("id"))
-	if err == nil && (t.Worktree == "" || s.repo.Origin() == nil) {
-		err = store.TicketError("there is nothing to publish, or nowhere to publish it")
-	}
-	if err == nil {
-		t, err = s.publish(t)
-	}
+	t, err := s.moveTicket(r.PathValue("id"), "github", "")
 	if err != nil {
-		s.board.Update(t.ID, func(x *store.Ticket) error { x.Problem = err.Error(); return nil })
 		writeErr(w, ticketStatus(err), err)
 		return
 	}
@@ -467,7 +454,7 @@ func (s *Server) handleAskGuide(w http.ResponseWriter, r *http.Request) {
 	s.boardMu.Lock()
 	defer s.boardMu.Unlock()
 	t, err := s.board.Get(r.PathValue("id"))
-	if rd := lastRound(t); err == nil && (t.Stage != "review" || rd == nil || rd.Phase != "done" || t.Sessions[roleReviewer] == "") {
+	if rd := lastRound(t); err == nil && (!atReview(t) || rd == nil || rd.Phase != "done" || t.Sessions[roleReviewer] == "") {
 		err = store.TicketError("a walkthrough is written once an agent review has settled")
 	}
 	if err == nil {
@@ -980,7 +967,7 @@ func (s *Server) handleCodeComments(w http.ResponseWriter, r *http.Request) {
 			} else {
 				err = s.tell(t, roleBuilder, b.String())
 			}
-		case "review":
+		case "review", "github":
 			t, err = s.moveTicket(id, "build", b.String())
 		default:
 			err = store.TicketError("code is commented on from Build to your review")
@@ -1063,7 +1050,19 @@ func (s *Server) moveTicket(id, stage, note string) (store.Ticket, error) {
 	// What the reader approves is the branch as it came to them. A builder
 	// that changed it since, without handing it on, has its changes reviewed
 	// first; work it hasn't committed isn't approvable at all.
-	if stage == "merged" && t.Stage == "review" && t.HandedAt != "" {
+	if stage == "github" {
+		if t.Stage != "review" || t.Worktree == "" || t.Slice != 0 || s.repo.Origin() == nil || t.Nothing != nil {
+			return t, store.TicketError("publish a reviewed ticket with a remote branch from Your review")
+		}
+		if s.dirty(t) {
+			return t, store.TicketError("commit your changes before publishing")
+		}
+		return s.publish(t)
+	}
+	if stage == "review" && t.Stage == "github" {
+		return s.board.Update(id, func(x *store.Ticket) error { x.Stage, x.Merging = "review", false; return nil })
+	}
+	if stage == "merged" && atReview(t) && t.HandedAt != "" {
 		if s.dirty(t) {
 			return t, store.TicketError("the builder has changes it hasn't committed: let it finish and hand them on, or ask it to")
 		}
@@ -1089,6 +1088,9 @@ func (s *Server) moveTicket(id, stage, note string) (store.Ticket, error) {
 			}
 		}
 		return s.board.Update(id, func(t *store.Ticket) error {
+			if t.PR != 0 {
+				t.Stage = "github"
+			}
 			t.Merging, t.Problem = true, ""
 			t.FixingCI, t.CIFixes = false, 0
 			return nil
@@ -1112,7 +1114,7 @@ func (s *Server) moveTicket(id, stage, note string) (store.Ticket, error) {
 		}
 	}
 	var reviewed, handed string
-	if from == "review" && stage == "build" {
+	if atReview(t) && stage == "build" {
 		reviewed = s.headOf(t)
 	}
 	if stage == "review" {
@@ -1637,8 +1639,18 @@ func (s *Server) publish(t store.Ticket) (store.Ticket, error) {
 		return t, fmt.Errorf("could not push %s: %w", t.Branch, err)
 	}
 	t, err := s.board.Update(t.ID, func(x *store.Ticket) error { x.PushedAt = time.Now().UTC(); return nil })
-	if err != nil || t.PR != 0 {
+	if err != nil {
 		return t, err
+	}
+	if t.PR != 0 {
+		return s.board.Update(t.ID, func(x *store.Ticket) error {
+			if x.Stage == "review" {
+				x.Stage = "github"
+			}
+			x.CI = "pending"
+			x.GitHub = store.PRStatus{State: "open", Base: x.GitHub.Base}
+			return nil
+		})
 	}
 	// The builder's description, as the repository's pull requests are
 	// written; the ticket stands in only where it wrote none.
@@ -1653,6 +1665,10 @@ func (s *Server) publish(t store.Ticket) (store.Ticket, error) {
 	}
 	return s.board.Update(t.ID, func(x *store.Ticket) error {
 		x.PR, x.PRURL, x.CI = n, url, "pending"
+		x.GitHub = store.PRStatus{State: "open", Base: s.repo.DefaultBranch()}
+		if x.Stage == "review" {
+			x.Stage = "github"
+		}
 		return nil
 	})
 }
@@ -2176,19 +2192,19 @@ func (s *Server) ready(t store.Ticket, role, summary string) (string, error) {
 		return "The reader has it to approve.", err
 	case reviewing(t):
 		return s.roundReady(t, role)
-	case role == roleBuilder && (t.Stage == "build" || t.Stage == "review"):
+	case role == roleBuilder && (t.Stage == "build" || atReview(t)):
 		// A slice has no pull request of its own: it merges into its parent's branch.
 		if desc, _ := s.board.Doc(t.ID, "pr"); s.repo.Origin() != nil && t.PR == 0 && t.Slice == 0 && strings.TrimSpace(desc) == "" {
 			return "", store.TicketError("write the pull request's title and description first, with `dv ticket pr`")
 		}
 		since := t.ReviewedAt
-		if t.Stage == "review" {
+		if atReview(t) {
 			since = t.HandedAt
 		}
 		// Sent back with only questions, the builder answers and changes
 		// nothing: there's no new code for a reviewer.
 		if t.CatchUp == nil && since != "" && s.unchangedSince(t, since) {
-			if t.Stage == "review" {
+			if atReview(t) {
 				return "Nothing changed since the reader got it, so there is nothing to hand on.", nil
 			}
 			_, err := s.board.Update(t.ID, func(x *store.Ticket) error {
@@ -2201,7 +2217,7 @@ func (s *Server) ready(t store.Ticket, role, summary string) (string, error) {
 		// Changed while the reader had it, talking it over with them: reviewed
 		// as work sent back is, and an approval given before doesn't cover it.
 		t, err := s.board.Update(t.ID, func(x *store.Ticket) error {
-			if x.Stage == "review" {
+			if atReview(*x) {
 				x.Stage, x.Ready, x.Merging = "build", false, false
 				x.ReviewedAt = cmp.Or(x.HandedAt, x.ReviewedAt)
 			}
@@ -2972,6 +2988,8 @@ func checksDue(t store.Ticket) bool {
 	return time.Since(t.PushedAt) < grace
 }
 
+func atReview(t store.Ticket) bool { return t.Stage == "review" || t.Stage == "github" }
+
 func (s *Server) followPRs() {
 	for _, t := range s.board.List() {
 		// Approved with no pull request: one a catch-up left unopened, before
@@ -2990,6 +3008,9 @@ func (s *Server) followPRs() {
 		}
 		pr, err := s.repo.ViewPR(t.PR)
 		if err != nil {
+			if !t.GitHub.Stale {
+				s.board.Update(t.ID, func(x *store.Ticket) error { x.GitHub.Stale = true; return nil })
+			}
 			continue
 		}
 		// None listed just after a push is checks not registered yet, not no CI.
@@ -2998,10 +3019,22 @@ func (s *Server) followPRs() {
 		}
 		fixCI := false
 		s.boardMu.Lock()
-		t, _ = s.board.Update(t.ID, func(x *store.Ticket) error {
+		t, err = s.board.Update(t.ID, func(x *store.Ticket) error {
+			if x.Archived || x.Stage == "merged" || x.PR != t.PR || !x.PushedAt.Equal(t.PushedAt) {
+				return store.TicketError("ticket changed during GitHub refresh")
+			}
+			x.GitHub = store.PRStatus{State: pr.State, Base: pr.Base, HeadSHA: pr.HeadSHA, Review: pr.Review, MergeState: pr.MergeState, Conflicts: pr.Conflicts}
 			x.CI, x.PRURL = pr.Checks, cmp.Or(pr.URL, x.PRURL)
 			if pr.State == "merged" {
 				x.Stage, x.Merging = "merged", false
+				return nil
+			}
+			if pr.State == "closed" {
+				x.Merging = false
+				return nil
+			}
+			if x.Merging && pr.HeadSHA != "" && x.HandedAt != "" && pr.HeadSHA != x.HandedAt {
+				x.Merging, x.Problem = false, "PR head changed since review. Check the new commits before approving."
 			}
 			// Failed CI on an approved branch is its builder's to fix, twice
 			// at most; the approval stands if the review of the fix finds
@@ -3021,6 +3054,10 @@ func (s *Server) followPRs() {
 			}
 			return nil
 		})
+		if err != nil {
+			s.boardMu.Unlock()
+			continue
+		}
 		if fixCI {
 			if err := s.tell(t, roleBuilder, ciFixPrompt(t.PR, t.PRURL)); err != nil {
 				s.board.Update(t.ID, func(x *store.Ticket) error { x.Problem = err.Error(); return nil })
@@ -3028,7 +3065,7 @@ func (s *Server) followPRs() {
 		}
 		// The trunk moving on while it waited, conflicting or merely ahead,
 		// is caught up with as it was at approving.
-		if t.Merging && (pr.Conflicts || pr.Checks != "pending" && pr.Checks != "failing") {
+		if t.Merging && pr.State == "open" && pr.Review != "changes" && pr.Review != "required" && (pr.Conflicts || pr.Checks != "pending" && pr.Checks != "failing") {
 			if c, behind, err := s.catchUp(t, true); behind || err != nil {
 				if err != nil {
 					s.board.Update(t.ID, func(x *store.Ticket) error {
@@ -3037,7 +3074,7 @@ func (s *Server) followPRs() {
 					})
 				}
 				t = c
-			} else if err := s.repo.MergePR(t.PR); err != nil {
+			} else if err := s.repo.MergePR(t.PR, pr.HeadSHA); err != nil {
 				s.board.Update(t.ID, func(x *store.Ticket) error { x.Merging, x.Problem = false, "could not merge: "+err.Error(); return nil })
 			} else {
 				t, _ = s.board.Update(t.ID, func(x *store.Ticket) error { x.Stage, x.Merging = "merged", false; return nil })

@@ -27,9 +27,11 @@ type PR struct {
 	Base   string `json:"base,omitempty"`   // the branch it would merge into
 	// The base's tip as GitHub has it, which the trunk here may be ahead of
 	// or behind.
-	BaseSHA string `json:"baseSha,omitempty"`
-	Head    string `json:"head,omitempty"`
-	Author  string `json:"author,omitempty"`
+	HeadSHA    string `json:"headSha,omitempty"`
+	MergeState string `json:"mergeState,omitempty"`
+	BaseSHA    string `json:"baseSha,omitempty"`
+	Head       string `json:"head,omitempty"`
+	Author     string `json:"author,omitempty"`
 	// Conflicts is GitHub finding it can't merge it into its base cleanly;
 	// only ViewPR asks, it being worked out apart.
 	Conflicts bool `json:"conflicts,omitempty"`
@@ -42,7 +44,7 @@ type PR struct {
 }
 
 const (
-	prFields   = "number,title,url,state,isDraft,reviewDecision,statusCheckRollup,baseRefName,baseRefOid,headRefName"
+	prFields   = "number,title,url,state,isDraft,reviewDecision,statusCheckRollup,baseRefName,baseRefOid,headRefName,headRefOid,mergeStateStatus"
 	headFields = "isCrossRepository,headRepositoryOwner,headRepository"
 )
 
@@ -299,6 +301,8 @@ func parsePR(out []byte) *PR {
 		BaseRefName         string
 		BaseRefOid          string
 		HeadRefName         string
+		HeadRefOid          string
+		MergeStateStatus    string
 		Author              struct{ Login string }
 		IsCrossRepository   bool
 		HeadRepositoryOwner struct{ Login string }
@@ -310,7 +314,7 @@ func parsePR(out []byte) *PR {
 	}
 	pr := &PR{
 		Number: v.Number, Title: v.Title, URL: v.URL, State: strings.ToLower(v.State),
-		Base: v.BaseRefName, BaseSHA: v.BaseRefOid, Head: v.HeadRefName, Author: v.Author.Login,
+		HeadSHA: v.HeadRefOid, MergeState: strings.ToLower(v.MergeStateStatus), Base: v.BaseRefName, BaseSHA: v.BaseRefOid, Head: v.HeadRefName, Author: v.Author.Login,
 		fork: v.IsCrossRepository, Conflicts: v.Mergeable == "CONFLICTING",
 	}
 	if v.IsCrossRepository && v.HeadRepositoryOwner.Login != "" {
