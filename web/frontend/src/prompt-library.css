@@ -79,6 +79,10 @@
 }
 .ticket-prompt-pin span { display: inline-flex; align-items: center; gap: 4px; }
 .ticket-prompt-pin code { font-family: var(--font-mono); }
+.pl-source :is(select,input) {
+  height: auto;
+  min-height: var(--ctl-h);
+}
 .pl-source :is(select,textarea) {
   width:100%; min-width:0; padding:9px; border-radius:var(--r-md);
   border:1px solid var(--border); background:var(--bg); color:var(--fg);
