@@ -60,6 +60,7 @@ func readOnly(t store.Ticket, base string) string {
 
 func scopePrompt(t store.Ticket, base, ticket string) string {
 	return ticketHead(t, "scoper") + readOnly(t, base) +
+		quoted("Pinned investigation design (reference)", t.Design.Text) +
 		quoted("The request as the reader wrote it", cmpOrStr(t.Request, t.Title)) +
 		quoted("The ticket as it stands", ticket) +
 		`Turn the request into a ticket: what should change and why, never how. Read the code to learn how things behave today and to avoid asking what it already answers, but write behaviour only - no files, functions, types, threads or other internals. A planner reads the code itself, in a fresh context.
@@ -122,6 +123,7 @@ If the work is too big for one pull request, propose a split into ordered sub-ti
 func planPrompt(t store.Ticket, base, parent, ticket, plan string, scoped bool) string {
 	return ticketHead(t, "planner") + readOnly(t, base) +
 		quoted("The parent ticket, which this one is part of", parent) +
+		quoted("Pinned investigation design (reference)", t.Design.Text) +
 		quoted("The approved ticket", cmpOrStr(ticket, t.Request)) +
 		quoted("The plan so far", plan) +
 		`Plan how to build this ticket. A capable builder implements it in this worktree from a fresh context, one slice at a time. The reader approves the plan before any code is written, then reviews the code slice by slice. Write for both, in two layers: the architecture the reader judges, and folded under each slice what only its builder needs. Settle the decisions the builder could get wrong and the ones the reader would want to review - not everything. Leave to the builder what follows from the ticket, the code's conventions and the repository's instructions (CLAUDE.md, AGENTS.md), which you read first.
