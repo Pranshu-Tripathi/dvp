@@ -2,31 +2,16 @@
 .ex-pane, .ex-list { display:flex; flex-direction:column; min-height:0; min-width:0; color:var(--fg); flex:1 }
 .ex-pane { background:var(--bg); overflow:hidden; }
 .ex-list { overflow:auto; gap:4px; padding:12px 10px; }
-.ex-pane small,.ex-list small,.ex-intro p { display:block; color:var(--fg-2); font:var(--fs-sm)/1.55 var(--font-ui) }
-.ex-list h4,.ex-intro>small { color:var(--fg-3); font:600 var(--fs-xs)/1.4 var(--font-ui); letter-spacing:.07em; text-transform:uppercase; margin:16px 6px 4px }
+.ex-pane small,.ex-list small { display:block; color:var(--fg-2); font:var(--fs-sm)/1.55 var(--font-ui) }
+.ex-list h4 { color:var(--fg-3); font:600 var(--fs-xs)/1.4 var(--font-ui); letter-spacing:.07em; text-transform:uppercase; margin:16px 6px 4px }
 .ex-item { text-align:left; border-radius:var(--r-md); padding:9px; overflow-wrap:anywhere; line-height:1.4; color:var(--fg) }
 .ex-item:hover,.ex-item[aria-current=true] {background:var(--bg-hover)}
 .ex-item[aria-current=true] { box-shadow:inset 2px 0 var(--accent) }
-.ex-bar,.ex-compose footer { display:flex; align-items:center; gap:8px; flex-wrap:wrap }
+.ex-bar { display:flex; align-items:center; gap:8px; flex-wrap:wrap }
 .ex-bar { padding:12px 16px; border-bottom:1px solid var(--border-soft); overflow-wrap:anywhere }
-.ex-bar code { color:var(--fg-2); font:var(--fs-xs) var(--font-mono) }
-.ex-pane :is(select,textarea,input) { color:var(--fg); padding:8px; border:1px solid var(--border); border-radius:var(--r-md); font:inherit; background:var(--bg); max-width:100%; min-width:0 }
-.ex-pane :is(select,input), .ex-list :is(select,input) { height:auto; min-height:var(--ctl-h) }
-.ex-options { display:flex; gap:16px; margin-bottom:8px }
-.ex-options label { display:flex; align-items:center; gap:6px; color:var(--fg-2); font-size:var(--fs-sm); min-width:0 }
-.ex-options label:first-child { max-width:60% }
-.ex-options select { padding:5px 8px; text-overflow:ellipsis }
-.phone .ex-options { display:grid; grid-template-columns:minmax(0,3fr) minmax(0,2fr); gap:8px }
-.phone .ex-options label { display:grid; gap:3px; max-width:100% }
+.ex-pane :is(select,textarea,input):where(:not(.ex-chat *)) { color:var(--fg); padding:8px; border:1px solid var(--border); border-radius:var(--r-md); font:inherit; background:var(--bg); max-width:100%; min-width:0 }
+.ex-pane :is(select,input):where(:not(.ex-chat *)), .ex-list :is(select,input) { height:auto; min-height:var(--ctl-h) }
 .ex-scroll { min-height:0; flex:1; overflow:auto; padding:0 18px }
-.ex-turn,.ex-intro,.ex-compose { width:min(100%,800px); margin:auto; overflow-wrap:anywhere }
-.ex-intro { margin:14vh auto 0; max-width:500px; text-align:center }
-.ex-intro h2 { margin:10px 0; font-size:clamp(22px,3vw,32px); letter-spacing:-.035em }
-.ex-turn { margin-block:26px }
-.ex-question { margin:0 0 20px auto; width:fit-content; background:var(--bg-panel); padding:12px 16px; border-radius:var(--r-xl); white-space:pre-wrap }
-.ex-compose { padding:12px 16px 16px }
-.ex-compose textarea { width:100%; resize:vertical; line-height:1.5; max-height:35vh }
-.ex-compose footer { justify-content:space-between; margin-top:8px }
 .ex-pane [role=alert] {color:var(--del);overflow-wrap:anywhere}
 .ex-pane .ex-primary:enabled {background:var(--accent-fill);color:var(--accent-fg);border-color:transparent}
 .ex-menu {overflow:auto;max-height:45vh;background:var(--bg-panel)}
@@ -43,7 +28,25 @@
 .ex-tabs [aria-pressed=true] { color:var(--fg); border-color:var(--accent) }
 .ex-doc { display:grid; gap:14px; grid-template-columns:minmax(0,1fr); width:min(100%,860px); margin:20px auto; overflow-wrap:anywhere }
 .ex-doc textarea { font:var(--fs-md)/1.6 var(--font-mono); resize:vertical }
-.ex-error { padding:8px 16px; max-height:20vh; overflow:auto }
 .ex-launch { padding:10px 16px; overflow-wrap:anywhere; max-height:30vh; overflow:auto }
 .ex-launch small { margin-top:6px }
 .ex-launch pre { overflow:auto }
+.ex-error { padding:8px 16px; max-height:20vh; overflow:auto }
+.ex-chat { flex:1; overflow-wrap:anywhere }
+.ex-chat .agent-start { justify-content:safe center }
+.ex-chat .agent-log { padding-bottom:24px }
+.ex-chat textarea { max-height:32vh }
+.ex-context { display:flex; gap:4px; align-items:center; flex-wrap:wrap; margin-bottom:10px; color:var(--fg-2); font-size:var(--fs-sm) }
+.ex-context .model-menu:first-child { max-width:45%; min-width:0 }
+.ex-context .mini { display:flex; align-items:center; gap:5px; max-width:100% }
+.ex-context .mini span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+.ex-context small { margin-left:auto; display:flex; align-items:center; gap:4px }
+.ex-context code { font:var(--fs-xs) var(--font-mono) }
+.ex-context .model-name { white-space:normal; overflow-wrap:anywhere }
+.ex-change { display:flex; align-items:center; gap:10px; color:var(--fg-2); font-size:var(--fs-sm) }
+.ex-change::before,.ex-change::after { content:""; flex:1; height:1px; background:var(--border) }
+@container (max-width:640px) {
+  .ex-context .model-menu { position:static }
+  .ex-context .model-list.up { width:100%; min-width:0; left:0 }
+  .ex-context .model-menu:first-child { max-width:38% }
+}
