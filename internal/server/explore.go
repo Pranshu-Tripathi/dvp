@@ -22,8 +22,9 @@ type question struct {
 	Commit string `json:"commit"`
 }
 type investigation struct {
-	ID    string `json:"id"`
-	Title string `json:"title"`
+	Documents []*researchDocument `json:"documents,omitempty"`
+	ID        string              `json:"id"`
+	Title     string              `json:"title"`
 }
 type conversation struct {
 	Folder string     `json:"folder,omitempty"`
@@ -39,7 +40,7 @@ type workspace struct {
 	Chats   []*conversation  `json:"chats"`
 }
 type exploreRequest struct {
-	Version, Action, Chat, Branch, Text, Title, Folder string
+	Version, Action, Chat, Branch, Text, Title, Folder, Document string
 }
 
 func (s *Server) exploreDir() string { return filepath.Join(s.repo.CommonDir, "dv", "explore") }
@@ -182,6 +183,11 @@ func (s *Server) exploreAction(ctx context.Context, space *workspace, in explore
 		}
 		chat.Folder = folder.ID
 
+	case "document":
+		if folder == nil || chat == nil || folder.ID != chat.Folder {
+			return "", errors.New("select an investigation thread")
+		}
+		return chat.ID, s.saveDocument(folder, in, chat.Commit)
 	case "refresh":
 		if chat == nil || tips[chat.Branch] == "" {
 			return "", errors.New("branch no longer available")

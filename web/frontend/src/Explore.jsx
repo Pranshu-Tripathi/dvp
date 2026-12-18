@@ -3,6 +3,7 @@ import MarkdownIt from "markdown-it";
 import { Markdown } from "./links.js";
 import { IconBranch, IconRefresh } from "./icons.jsx";
 import { api } from "./api.js";
+import { ResearchDocs } from "./ResearchDocs.jsx";
 import "./explore.css";
 
 const md = new MarkdownIt().disable("image");
@@ -16,6 +17,8 @@ export function useExplore(active) {
   const [data, setData] = useState({});
   const [id, setID] = useState("");
   const [branch, setBranch] = useState("");
+  const [tab, setTab] = useState("Chat");
+  const [paper, setPaper] = useState(null);
   const [drafts, setDrafts] = useState({});
   const [error, setError] = useState("");
   const [busy, setBusy] = useState("");
@@ -28,6 +31,7 @@ export function useExplore(active) {
   const selected = chat?.branch || branch || (tips.main ? "main" : tips[trunk] ? trunk : Object.keys(tips)[0]) || "";
   const setText = text => setDrafts(prev => ({ ...prev, [id]: text }));
   function open(next) {
+    if (next !== id) setTab("Chat");
     setID(next);
     setError("");
   }
@@ -53,7 +57,12 @@ export function useExplore(active) {
     }
   }
   useEffect(() => { if (active) run("load"); }, [active]);
-  return { folders, folder, chats, chat, tips, selected, setBranch, open, run, busy, error, text: drafts[id] || "", setText,
+  function editPaper(doc = {}) {
+    if (paper?.dirty && !window.confirm("Discard unsaved document changes?")) return;
+    setPaper({ title: "", text: "", ...doc, folder: folder.id, version: space.version });
+    setTab("Documents");
+  }
+  return { tab, setTab, paper, setPaper, editPaper, folders, folder, chats, chat, tips, selected, setBranch, open, run, busy, error, text: drafts[id] || "", setText,
     stop: () => pending.current?.abort() };
 }
 
@@ -90,6 +99,7 @@ export function Explore({ x, phone }) {
     if (!busy && text.trim() && selected) run("ask", { text });
   };
   const moved = chat && chat.commit !== tips[selected];
+  const tab = x.folder ? x.tab : "Chat";
   return <main className="ex-pane">
     {phone && <details ref={menu} className="ex-menu"><summary>Explore · Workspace</summary><ExploreList x={x} /></details>}
     <header className="ex-bar">
@@ -103,6 +113,11 @@ export function Explore({ x, phone }) {
       <button className="btn" aria-label="Reload local branches and history" title="Reload local branches and history" disabled={!!busy} onClick={() => run("load")}><IconRefresh size={14} /></button>
       {chat && !x.folder && <FolderAction x={x} action="promote" label="Move to investigation" />}
     </header>
+    {x.folder && <div className="ex-tabs">{["Chat", "Documents"].map(name =>
+      <button key={name} aria-pressed={tab === name} onClick={() => x.setTab(name)}>{name}</button>)}</div>}
+    {error && <div className="ex-error" role="alert">{error}</div>}
+    {tab === "Documents" && <ResearchDocs x={x} md={md} />}
+    {tab === "Chat" && <>
     <section className="ex-scroll">
       {!chat && <div className="ex-intro">
         <small>Explore / Quick Ask</small>
@@ -115,17 +130,20 @@ export function Explore({ x, phone }) {
         <div className="ex-question">{q.text}</div>
         <small>Claude · {q.commit.slice(0,7)}</small>
         <Markdown md={md} className="markdown agent-text" text={q.answer} />
+        {x.folder && <button className="btn" onClick={() => x.editPaper({
+          title: q.text.slice(0,64), text: q.answer + "\n\n_Source commit " + q.commit + "_", dirty: true
+        })}>Save finding…</button>}
       </article>)}
       <div ref={end} />
     </section>
     <form className="ex-compose" onSubmit={ask}>
-      {error && <p role="alert">{error}</p>}
+
       <textarea aria-label="Question" rows={3} placeholder="Ask about this branch…" disabled={busy === "ask"} value={text}
         onChange={e => setText(e.target.value)} onKeyDown={e => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) ask(e); }} />
       <footer>{busy === "ask" ? <><small role="status">Reading the snapshot…</small><button type="button" className="btn" onClick={x.stop}>Stop</button></> :
         <><small>Read only · local snapshot</small><button className="btn ex-primary" disabled={!!busy || !selected || !text.trim()}>Ask</button></>}
       </footer>
-    </form>
+    </form></>}
   </main>;
 }
 
