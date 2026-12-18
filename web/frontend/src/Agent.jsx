@@ -1,3 +1,4 @@
+import { ComposerCard, ConversationStart, PromptText, Reply, SendButton } from "./Conversation.jsx";
 import { createContext, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import MarkdownIt from "markdown-it";
@@ -51,7 +52,7 @@ import {
 import { readPref, setPref, usePref } from "./prefs.js";
 import { slug } from "./boot.js";
 import {
-  AgentIcon, IconArrowUp, IconAsk, IconBack, IconBolt, IconBranch, IconChat, IconChevron, IconCopy, IconEdit, IconChevronDown, IconChevronUp, IconFile, IconForward, IconGrip, IconLock, IconMaximize, IconNewSession, IconOpenOut, IconPin, IconPlus, IconReply, IconStop,
+  AgentIcon, IconAsk, IconBack, IconBolt, IconBranch, IconChat, IconChevron, IconCopy, IconEdit, IconChevronDown, IconChevronUp, IconFile, IconForward, IconGrip, IconLock, IconMaximize, IconNewSession, IconOpenOut, IconPin, IconPlus, IconReply, IconStop,
   IconTemporary,
   IconTrash,
   IconUndo, IconX,
@@ -1732,7 +1733,6 @@ export default function AgentView({
     card.style.minHeight = "";
   }, [draft, blank, readOnly, lost, phone && ask && drafts[ask.id]?.note]);
 
-  const [dropping, setDropping] = useState(false);
   const fileRef = useRef(null);
   const canSend = !!(draft.trim() || images.length || attached.length);
   // A phone's keyboard shows Enter as a new line, and there the button sends.
@@ -1863,21 +1863,7 @@ export default function AgentView({
           ))}
         </div>
       )}
-      <div
-        className={cx("composer-card", dropping && "dropping", (command || shell) && "command")}
-        onDragOver={(e) => {
-          if (!e.dataTransfer.types.includes("Files")) return;
-          e.preventDefault();
-          setDropping(true);
-        }}
-        onDragLeave={(e) => e.currentTarget.contains(e.relatedTarget) || setDropping(false)}
-        onDrop={(e) => {
-          if (!e.dataTransfer.files.length) return;
-          e.preventDefault();
-          setDropping(false);
-          addFiles([...e.dataTransfer.files]);
-        }}
-      >
+      <ComposerCard command={command || shell} onFiles={addFiles}>
         {commandMenu}
         {attachedRow}
         {mirror && (
@@ -2005,22 +1991,14 @@ export default function AgentView({
             </button>
           )}
           <span className="spacer" />
-          {busy && (running === "dv" || shellRunning) && !canSend ? (
-            <button className="composer-send stop" onClick={tapStop} title={shellRunning ? "Stop the command (Esc)" : `Stop what ${name} is doing (Esc)`}>
-              <IconStop size={12} />
-            </button>
-          ) : (
-            <button
-              className="composer-send"
-              onClick={send}
-              disabled={!canSend || lost}
-              title={busy ? `Send: ${name} reads it once the step it is on is done (Enter)` : "Send (Enter, Shift+Enter for a new line)"}
-            >
-              <IconArrowUp size={15} />
-            </button>
-          )}
+          <SendButton
+            stopping={busy && (running === "dv" || shellRunning) && !canSend}
+            stopTitle={shellRunning ? "Stop the command (Esc)" : `Stop what ${name} is doing (Esc)`}
+            onStop={tapStop} onSend={send} disabled={!canSend || lost}
+            title={busy ? `Send: ${name} reads it once the step it is on is done (Enter)` : undefined}
+          />
         </div>
-      </div>
+      </ComposerCard>
     </div>
   );
 
@@ -2196,8 +2174,9 @@ export default function AgentView({
   // repository: a file it names is that worktree's copy, not this checkout's.
   const worktree = session?.cwd?.startsWith(root + "/.dv/worktrees/") ? session.cwd.slice(root.length + 1) + "/" : "";
   const inWorktree = (e) => {
-    const a = worktree && e.target.closest?.("a.path-link");
-    if (!a?.dataset.path || !onOpenFile) return;
+    if (!worktree || !onOpenFile) return;
+    const a = e.target.closest?.("a.path-link");
+    if (!a?.dataset.path) return;
     e.preventDefault();
     e.stopPropagation();
     const p = a.dataset.path;
@@ -2299,27 +2278,8 @@ export default function AgentView({
       )}
 
       {blank ? (
-        <div className="agent-start">
-          <h1 className="agent-start-title">How can I help you today?</h1>
-          {!phone && box}
-          {/* A task has no project for them to be about. */}
-          {!task && (
-            <div className="agent-suggestions">
-              {SUGGESTIONS.map((s) => (
-                <button
-                  key={s}
-                  onClick={() => {
-                    setDraft(s);
-                    inputRef.current?.focus();
-                  }}
-                >
-                  {s}
-                </button>
-              ))}
-            </div>
-          )}
-          {error && <div className="agent-note error">{error}</div>}
-        </div>
+        <ConversationStart box={!phone && box} suggestions={!task && SUGGESTIONS} error={error}
+          onSuggestion={s => { setDraft(s); inputRef.current?.focus(); }} />
       ) : null}
       {blank && phoneBox}
       {!blank && (
@@ -3147,7 +3107,7 @@ function Prompt({ item, session, pictures, pending, queued, hint, canRewind, onR
             (item.result.text ? <Lines className="agent-result" text={item.result.text} /> : <div className="agent-prompt-foot">No output</div>)}
         </>
       ) : (
-        text && <div className="agent-prompt-text">{secretsInText(text)}</div>
+        text && <PromptText>{secretsInText(text)}</PromptText>
       )}
       <Refs refs={refs} raw={item.kind === "prompt" && CONTEXT.test(item.text) && item.text} onOpenFile={onOpenFile} />
       {(queued || hint || via || item.answer || onUndo) && (
@@ -3857,7 +3817,7 @@ function AgentText({ text, root, streaming, onAttach }) {
   const className = cx("markdown agent-text", streaming && "streaming");
   const env = { root };
   return (
-    <div className="agent-reply" ref={copiesAll(text)}>
+    <Reply copyRef={copiesAll(text)}>
       {parts.map((p, i) =>
         p.path ? (
           <Shown key={i} file={p} root={root} streaming={streaming} onAttach={onAttach} />
@@ -3865,7 +3825,7 @@ function AgentText({ text, root, streaming, onAttach }) {
           <Markdown key={i} md={md} env={env} text={p.text} className={className} />
         ),
       )}
-    </div>
+    </Reply>
   );
 }
 

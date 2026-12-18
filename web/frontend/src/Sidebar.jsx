@@ -5,6 +5,7 @@ import { AttachButton, ThreadList } from "./Threads.jsx";
 import { Notes, openNotes, Pad } from "./Notes.jsx";
 import { SessionList } from "./Agent.jsx";
 import { TerminalList } from "./Terminal.jsx";
+import { ExploreList } from "./Explore.jsx";
 import { BoardSideList } from "./Board.jsx";
 import { PathFilterPanel } from "./PathFilter.jsx";
 import { BranchRow, ModeSwitch } from "./Header.jsx";
@@ -25,7 +26,7 @@ const clampWidth = (w) => Math.round(Math.max(MIN_WIDTH, Math.min(w, window.inne
 export default function Sidebar({
   meta, pr, right, mode, files, onOpenIgnored, threads, activePath, viewed, onSelect,
   generatedCount, hideGenerated, onHideGenerated, pathFilter, onPathFilter, filteredOut, hiddenGenerated,
-  filtersPaused, onPauseFilters, onReset, oneFile, onOneFile, agent, terminal, board, onWidth, modes, onMode, attached, uncommitted, onFinishWorktree, onLog,
+  filtersPaused, onPauseFilters, onReset, oneFile, onOneFile, agent, terminal, board, explore, onWidth, modes, onMode, attached, uncommitted, onFinishWorktree, onLog,
   guide,
 }) {
   const code = mode === "code";
@@ -93,7 +94,7 @@ export default function Sidebar({
   // folder, and a button apiece for a folder of 40,000 files took seconds to
   // lay out. Rows are all one height, which the stylesheet sets.
   const [win, setWin] = useState({ top: 0, height: 0, row: 24 });
-  const listMounted = mode !== "agent" && mode !== "terminal" && mode !== "board";
+  const listMounted = mode !== "agent" && mode !== "terminal" && mode !== "board" && mode !== "explore";
   useLayoutEffect(() => {
     const list = listRef.current;
     if (!list) return;
@@ -194,6 +195,8 @@ export default function Sidebar({
         <SessionList {...agent} />
       ) : mode === "terminal" ? (
         <TerminalList {...terminal} />
+      ) : mode === "explore" ? (
+        <ExploreList x={explore} />
       ) : mode === "board" ? (
         <BoardSideList {...board} />
       ) : (
