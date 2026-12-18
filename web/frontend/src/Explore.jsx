@@ -1,12 +1,15 @@
 import { useEffect, useRef, useState } from "react";
-import { ExploreChat } from "./ExploreChat.jsx";
+import { ExploreChat, md } from "./ExploreChat.jsx";
 import { api } from "./api.js";
+import { ResearchDocs } from "./ResearchDocs.jsx";
 
 export function useExplore(active, models) {
   const [pick, setPick] = useState({ model: "", effort: "" });
   const [data, setData] = useState({});
   const [id, setID] = useState("");
   const [context, setContext] = useState({});
+  const [tab, setTab] = useState("Chat");
+  const [paper, setPaper] = useState(null);
   const [drafts, setDrafts] = useState({});
   const [error, setError] = useState("");
   const [busy, setBusy] = useState("");
@@ -24,6 +27,7 @@ export function useExplore(active, models) {
   }
   const setText = text => setDrafts(prev => ({ ...prev, [id]: text }));
   function open(next) {
+    if (next !== id) setTab("Chat");
     setID(next);
     setError("");
   }
@@ -49,7 +53,12 @@ export function useExplore(active, models) {
     }
   }
   useEffect(() => { if (active) run("load"); }, [active]);
-  return { folders, folder, chats, chat, tips, selected, commit, changeContext, open, run, busy, error, text: drafts[id] || "", setText,
+  function editPaper(doc = {}) {
+    if (paper?.dirty && !window.confirm("Discard unsaved document changes?")) return;
+    setPaper({ title: "", text: "", ...doc, folder: folder.id, version: space.version });
+    setTab("Documents");
+  }
+  return { tab, setTab, paper, setPaper, editPaper, folders, folder, chats, chat, tips, selected, commit, changeContext, open, run, busy, error, text: drafts[id] || "", setText,
     models, pick, setPick, stop: () => pending.current?.abort() };
 }
 
@@ -79,14 +88,22 @@ export function Explore({ x, phone }) {
   useEffect(() => {
     if (menu.current) menu.current.open = false;
   }, [chat, busy, x.selected, x.tab]);
+  const tab = x.folder ? x.tab : "Chat";
   return <main className="ex-pane">
     {phone && <details ref={menu} className="ex-menu"><summary>Explore · Workspace</summary><ExploreList x={x} /></details>}
     {chat && <header className="ex-bar">
       {x.folder && <strong>{x.folder.title} / {chat.title}</strong>}
       {chat && !x.folder && <FolderAction x={x} action="promote" label="Move to investigation" />}
     </header>}
+    {x.folder && <div className="ex-tabs">{["Chat", "Documents"].map(name =>
+      <button key={name} aria-pressed={tab === name} onClick={() => x.setTab(name)}>{name}</button>)}</div>}
     {error && <div className="ex-error" role="alert">{error}</div>}
-    <ExploreChat x={x} phone={phone} />
+    {tab === "Documents" && <ResearchDocs x={x} md={md} />}
+    {tab === "Chat" && <>
+    <ExploreChat x={x} phone={phone}
+      saveFinding={x.folder && (q => x.editPaper({
+        title: q.text.slice(0,64), text: q.answer + "\n\n_Source commit " + q.commit + "_", dirty: true
+      }))} /></>}
   </main>;
 }
 

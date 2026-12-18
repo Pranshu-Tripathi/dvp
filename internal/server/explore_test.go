@@ -84,6 +84,26 @@ func TestExploreResearch(t *testing.T) {
 	}
 }
 
+func TestExploreDocuments(t *testing.T) {
+	r := newTrunkRepo(t)
+	a := exploreCall(t, r.s, exploreRequest{Action: "folder", Title: "Scaling", Branch: "main"}, 200)
+	in := exploreRequest{Action: "document", Chat: a.Chats[0].ID, Folder: a.Folders[0].ID, Title: "Design", Text: "original", Version: a.Version}
+	b := exploreCall(t, r.s, in, 200)
+	doc := b.Folders[0].Documents[0]
+	in.Version, in.Document, in.Text = b.Version, doc.ID, "new"
+	c := exploreCall(t, r.s, in, 200)
+	if got := c.research(c.Chats[0]).Documents["Design"]; got != "new" {
+		t.Fatal(got)
+	}
+	w := httptest.NewRecorder()
+	r.s.handleResearchRevision(w, httptest.NewRequest("GET", "/?id="+doc.History[0].ID, nil))
+	if w.Code != 200 || !bytes.Contains(w.Body.Bytes(), []byte("original")) {
+		t.Fatal(w.Body.String())
+	}
+	in.Version, in.Document = c.Version, "../outside"
+	exploreCall(t, r.s, in, 400)
+}
+
 func TestExploreSwitchCheckpoint(t *testing.T) {
 	r := newTrunkRepo(t)
 	root := r.s.repo.Root
