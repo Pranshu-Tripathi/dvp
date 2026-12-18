@@ -1,8 +1,6 @@
 package server
 
 import (
-	"os/exec"
-	"slices"
 	"testing"
 
 	"dv/internal/agent"
@@ -23,21 +21,16 @@ func TestExploreModelAndEffort(t *testing.T) {
 	for _, tc := range []struct {
 		pick    exploreChoice
 		offered []agent.Model
-		want    []string
+		want    exploreChoice
 	}{
-		{exploreChoice{}, nil, nil},
-		{exploreChoice{}, models, []string{"--model", "claude-example"}},
-		{exploreChoice{Effort: "low"}, models, []string{"--model", "claude-example", "--effort", "low"}},
-		{exploreChoice{Model: "opus", Effort: "max"}, models, []string{"--model", "opus", "--effort", "max"}},
+		{exploreChoice{}, nil, exploreChoice{}},
+		{exploreChoice{}, models, exploreChoice{Model: "claude-example"}},
+		{exploreChoice{Effort: "low"}, models, exploreChoice{Model: "claude-example", Effort: "low"}},
+		{exploreChoice{Model: "opus", Effort: "max"}, models, exploreChoice{Model: "opus", Effort: "max"}},
 	} {
 		pick, err := tc.pick.resolve(tc.offered)
-		if err != nil {
-			t.Fatal(err)
-		}
-		cmd := exec.Command("claude", "-p", "--restricted")
-		pick.configure(cmd)
-		if !slices.Equal(cmd.Args[3:], tc.want) {
-			t.Errorf("arguments %v, want %v", cmd.Args, tc.want)
+		if err != nil || pick != tc.want {
+			t.Errorf("resolved %+v, %v, want %+v", pick, err, tc.want)
 		}
 	}
 }

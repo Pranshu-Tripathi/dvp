@@ -68,6 +68,7 @@ export function ExploreChat({ x, phone, voice, saveFinding }) {
   const model = choices.find(m => m.id === pick.model);
   const input = useRef(null);
   const end = useRef(null);
+  const follow = useRef(true);
   const enterSends = !useMedia(TOUCH);
   const turns = chat?.turns || [];
   const working = busy === "ask" || busy === "prototype";
@@ -81,7 +82,11 @@ export function ExploreChat({ x, phone, voice, saveFinding }) {
     input.current.style.height = "auto";
     input.current.style.height = Math.min(input.current.scrollHeight, 320) + "px";
   }, [text, blank]);
-  useEffect(() => { end.current?.scrollIntoView({ block: "nearest" }); }, [chat, working]);
+  useLayoutEffect(() => { follow.current = true; }, [chat?.id]);
+  useLayoutEffect(() => { if (working) follow.current = true; }, [working]);
+  useLayoutEffect(() => {
+    if (follow.current) end.current?.scrollIntoView({ block: "nearest" });
+  }, [chat, working, x.partial]);
   useEffect(() => {
     if (!working) return;
     const escape = e => { if (e.key === "Escape") x.stop(); };
@@ -123,7 +128,10 @@ export function ExploreChat({ x, phone, voice, saveFinding }) {
     {blank ? <ConversationStart box={!phone && box}
       suggestions={!chat?.experiment && ["Explain how this repository fits together", "Walk me through the latest change", "How do I run the tests?"]}
       onSuggestion={s => { setText(s); input.current?.focus(); }} /> :
-      <div className="agent-scroll"><div className="agent-log">
+      <div className="agent-scroll" onScroll={e => {
+        const el = e.currentTarget;
+        follow.current = el.scrollHeight - el.clientHeight - el.scrollTop < 64;
+      }}><div className="agent-log">
         {turns.map((q,i) => <Fragment key={i}>
           <ContextChange previous={turns[i-1]} branch={q.branch} commit={q.commit} />
           <div className="agent-prompt"><PromptText>{q.text}</PromptText></div>
@@ -135,7 +143,8 @@ export function ExploreChat({ x, phone, voice, saveFinding }) {
         <ContextChange previous={turns.at(-1)} branch={selected} commit={commit} />
         {working && <>
           <div className="agent-prompt pending"><PromptText>{text}</PromptText></div>
-          <div className="agent-note" role="status">{chat?.experiment ? "Working in the experiment…" : "Reading the snapshot…"}</div>
+          {x.partial ? <Reply><Markdown md={md} className="markdown agent-text" text={x.partial} /></Reply> :
+            <div className="agent-note" role="status">{chat?.experiment ? "Working in the experiment…" : "Reading the snapshot…"}</div>}
         </>}
         <div ref={end} />
       </div></div>}

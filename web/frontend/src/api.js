@@ -13,6 +13,35 @@ const UNREACHED = [502, 503, 504];
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+// An Explore POST cannot be replayed on a dropped connection. The last
+// record is the saved workspace or an error. Partial text is display-only.
+async function exploreTurn(data, signal, delta) {
+  const res = await fetch(base + "/api/explore", {
+    method: "POST", signal, body: JSON.stringify(data),
+    headers: { "Content-Type": "application/json", Accept: "application/x-ndjson" },
+  });
+  if (!res.ok) {
+    const error = await res.json().catch(() => null);
+    throw new Error(error?.error || res.statusText);
+  }
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) throw new Error("Connection lost. Reload to check for a completed reply.");
+    buffer += decoder.decode(value, { stream: true });
+    const lines = buffer.split("\n");
+    buffer = lines.pop();
+    for (const line of lines) {
+      const record = JSON.parse(line);
+      if (record.error) throw new Error(record.error);
+      if (record.space) return record;
+      if (record.delta) delta(record.delta);
+    }
+  }
+}
+
 // Thin wrapper over the Go API. Every call throws on a non-2xx response with
 // the server's error message, which the UI surfaces directly. The hub's own
 // calls go to its root, as a folder's page makes them too. A request lost to
@@ -250,7 +279,7 @@ export const api = {
   experimentStatus: id => req("/api/explore/status?id=" + encodeURIComponent(id)),
   experimentTerminal: experiment => req("/api/terminals", { method: "POST", body: JSON.stringify({ experiment }) }),
   revision: id => req("/api/explore/revision?id=" + encodeURIComponent(id)),
-  explore: (data, signal) => req("/api/explore", data ? { method: "POST", body: JSON.stringify(data), signal } : { signal }),
+  explore: (data, signal, delta) => delta ? exploreTurn(data, signal, delta) : req("/api/explore", data ? { method: "POST", body: JSON.stringify(data), signal } : { signal }),
   editPrompt: (data) => req("/api/prompt-library/edit", { method: "POST", body: JSON.stringify(data) }),
   promptLibrary: () => req("/api/prompt-library"),
   previewPrompts: (source) => req("/api/prompt-library/preview", { method: "POST", body: JSON.stringify(source) }),
