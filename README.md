@@ -214,13 +214,17 @@ Open **Explore** in a Git project. **Quick Ask** defaults to local `main` when
 available. Use the branch and checkpoint pickers above the question to
 select a local commit, including between turns. Choose the model and effort
 below the question. Sending starts a restricted Claude Code session on a
-temporary Git archive with only Read, Grep and Glob enabled. Use a current
-Claude Code CLI with `--restricted` and
-`--safe-mode` support. Claude receives the prompt and any source it reads.
+temporary Git archive. File access is limited to Read, Grep and Glob.
+Use a current Claude Code CLI with `--restricted` and `--safe-mode` support. Claude receives the prompt and any source it reads.
 Uncommitted edits, symlinks, submodule contents and export-ignored files
 are outside the snapshot. Reload to check for new commits, then explicitly
 select the new commit to move a thread forward. Earlier answers keep their
 branch and commit references. DV never fetches or switches branches for Quick Ask.
+
+Explore shows live tool activity and any clarification questions in the
+conversation. You can answer there or stop the turn. Only AskUserQuestion
+can prompt you. Other permission requests are denied. Tool activity is
+temporary and excludes file contents, edits and raw tool output.
 
 Explore streams the reply and keeps one session available per project
 server for up to ten idle minutes. A follow-up in the same context reuses

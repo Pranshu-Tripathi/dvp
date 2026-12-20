@@ -15,7 +15,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // An Explore POST cannot be replayed on a dropped connection. The last
 // record is the saved workspace or an error. Partial text is display-only.
-async function exploreTurn(data, signal, delta) {
+async function exploreTurn(data, signal, onEvent) {
   const res = await fetch(base + "/api/explore", {
     method: "POST", signal, body: JSON.stringify(data),
     headers: { "Content-Type": "application/json", Accept: "application/x-ndjson" },
@@ -37,7 +37,7 @@ async function exploreTurn(data, signal, delta) {
       const record = JSON.parse(line);
       if (record.error) throw new Error(record.error);
       if (record.space) return record;
-      if (record.delta) delta(record.delta);
+      onEvent(record);
     }
   }
 }
@@ -279,7 +279,8 @@ export const api = {
   experimentStatus: id => req("/api/explore/status?id=" + encodeURIComponent(id)),
   experimentTerminal: experiment => req("/api/terminals", { method: "POST", body: JSON.stringify({ experiment }) }),
   revision: id => req("/api/explore/revision?id=" + encodeURIComponent(id)),
-  explore: (data, signal, delta) => delta ? exploreTurn(data, signal, delta) : req("/api/explore", data ? { method: "POST", body: JSON.stringify(data), signal } : { signal }),
+  exploreAnswer: (id, answer) => req("/api/explore/answer", { method: "POST", body: JSON.stringify({ id, answer }) }),
+  explore: (data, signal, onEvent) => onEvent ? exploreTurn(data, signal, onEvent) : req("/api/explore", data ? { method: "POST", body: JSON.stringify(data), signal } : { signal }),
   editPrompt: (data) => req("/api/prompt-library/edit", { method: "POST", body: JSON.stringify(data) }),
   promptLibrary: () => req("/api/prompt-library"),
   previewPrompts: (source) => req("/api/prompt-library/preview", { method: "POST", body: JSON.stringify(source) }),

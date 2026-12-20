@@ -28,7 +28,7 @@ func TestExploreStreamAndReuse(t *testing.T) {
 	r := newTrunkRepo(t)
 	fake := filepath.Join(os.Getenv("PATH"), "claude")
 	if err := os.WriteFile(fake, []byte(`#!/bin/sh
-case "$*" in *--input-format*stream-json*--restricted*--no-session-persistence*"--tools Read,Grep,Glob --permission-mode dontAsk"*) ;; *) exit 4;; esac
+case "$*" in *--input-format*stream-json*--restricted*--no-session-persistence*"--tools Read,Grep,Glob,AskUserQuestion --permission-mode manual"*) ;; *) exit 4;; esac
 count=0
 while read -r request; do
  count=$((count+1))

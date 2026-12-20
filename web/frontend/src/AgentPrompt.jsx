@@ -138,7 +138,7 @@ export function RequestTitle({ req }) {
 // by the caller so they outlive the request being put away. children go at the
 // end of its foot.
 export function Request({
-  req, active, grab, draft, onDraft, onLater, view, contextLines, wrap, onSymbol, onOpenFile, children, phone, dock,
+  req, active, grab, draft, onDraft, onLater, sendAnswer = api.claudeAnswer, view, contextLines, wrap, onSymbol, onOpenFile, children, phone, dock,
 }) {
   const note = draft?.note || "";
   const comments = draft?.comments || NO_COMMENTS;
@@ -173,14 +173,14 @@ export function Request({
       setBusy(true);
       setError("");
       try {
-        await api.claudeAnswer(req.id, a);
+        await sendAnswer(req.id, a);
       } catch (e) {
         setError(e.message);
       } finally {
         setBusy(false);
       }
     },
-    [busy, req.id],
+    [busy, req.id, sendAnswer],
   );
   useEffect(() => setError(""), [comments]);
   const choose = useCallback(

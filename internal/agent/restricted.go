@@ -5,6 +5,8 @@ import (
 	"errors"
 	"strings"
 	"sync"
+
+	"dv/internal/permit"
 )
 
 // RestrictedSession uses Agent's process, transport and lifetime management.
@@ -12,27 +14,30 @@ import (
 // escalation, background prompts or access via the normal Agent controls.
 // The owner supplies durable history on the first turn and serializes turns.
 type RestrictedSession struct {
-	p        *proc
-	system   string
-	editable bool
-	events   chan *message
-	closed   chan struct{}
-	once     sync.Once
+	p         *proc
+	system    string
+	editable  bool
+	questions *permit.Broker
+	events    chan *message
+	closed    chan struct{}
+	once      sync.Once
 }
 
 func NewRestrictedSession(dir, system, model, effort string, editable bool) *RestrictedSession {
-	s := &RestrictedSession{system: system, editable: editable, events: make(chan *message, 32), closed: make(chan struct{})}
+	s := &RestrictedSession{questions: permit.New(dir), system: system, editable: editable, events: make(chan *message, 32), closed: make(chan struct{})}
 	noop := func() {}
 	s.p = &proc{restricted: s, cwd: dir, model: model, effort: effort, changed: noop, sent: noop}
 	return s
 }
 
 func (s *RestrictedSession) arguments(args []string) []string {
-	tools, mode := "Read,Grep,Glob", "dontAsk"
+	// dontAsk rejects AskUserQuestion inside the CLI. With manual mode
+	// only questions are forwarded, every other permission request is denied.
+	tools, mode := "Read,Grep,Glob", "manual"
 	if s.editable {
 		tools, mode = "Read,Grep,Glob,Write,Edit", "acceptEdits"
 	}
-	args = append(args, "--restricted", "--safe-mode", "--strict-mcp-config", "--no-session-persistence", "--tools", tools, "--permission-mode", mode, "--system-prompt", s.system)
+	args = append(args, "--restricted", "--safe-mode", "--strict-mcp-config", "--no-session-persistence", "--permission-prompt-tool", "stdio", "--tools", tools+",AskUserQuestion", "--permission-mode", mode, "--system-prompt", s.system)
 	if s.p.model != "" {
 		args = append(args, "--model", s.p.model)
 	}
@@ -43,11 +48,13 @@ func (s *RestrictedSession) arguments(args []string) []string {
 }
 
 func (s *RestrictedSession) receive(m *message) {
-	if m.Type == "control_request" {
-		go s.p.respond(m.RequestID, map[string]string{"behavior": "deny", "message": "Restricted session"})
-		return
-	}
-	if m.Parent != "" || (m.Type != "result" && (m.Type != "stream_event" || m.Event.Delta.Text == "")) {
+	switch m.Type {
+	case "control_request", "control_cancel_request":
+	case "assistant", "user", "stream_event", "result":
+		if m.Parent != "" {
+			return
+		}
+	default:
 		return
 	}
 	select {
@@ -63,11 +70,16 @@ func (s *RestrictedSession) Close() {
 	s.once.Do(func() { close(s.closed); s.p.stop() })
 }
 
-func (s *RestrictedSession) Turn(ctx context.Context, prompt string, delta func(string)) (string, error) {
+func (s *RestrictedSession) Turn(ctx context.Context, prompt string, emit func(RestrictedEvent)) (string, error) {
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
 	p := s.p
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	changed, unwatch := s.questions.Watch()
+	defer unwatch()
+	pending := map[string]context.CancelFunc{}
 	// The history can exceed a pipe buffer. Cancellation must be able to
 	// close stdin even while send is waiting for the CLI to read it.
 	stop := context.AfterFunc(ctx, s.Close)
@@ -82,10 +94,28 @@ func (s *RestrictedSession) Turn(ctx context.Context, prompt string, delta func(
 		select {
 		case <-ctx.Done():
 			return "", ctx.Err()
+		case <-changed:
+			if emit != nil {
+				waiting := s.questions.Waiting()
+				emit(RestrictedEvent{Questions: &waiting})
+			}
 		case m := <-s.events:
-			if m.Type == "stream_event" {
-				if delta != nil {
-					delta(m.Event.Delta.Text)
+			switch m.Type {
+			case "control_request":
+				if emit == nil || m.Parent != "" || !s.ask(ctx, m, pending) {
+					go p.respond(m.RequestID, map[string]string{"behavior": "deny", "message": "Restricted session"})
+				}
+				continue
+			case "control_cancel_request":
+				if stop := pending[m.RequestID]; stop != nil {
+					stop()
+					delete(pending, m.RequestID)
+				}
+				continue
+			case "result":
+			default:
+				if emit != nil {
+					s.activity(m, emit)
 				}
 				continue
 			}

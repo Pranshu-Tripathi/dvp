@@ -342,6 +342,7 @@ func (s *Server) Handler(base string) http.Handler {
 	mux.HandleFunc("GET /api/explore/revision", Guarded(s.handleResearchRevision))
 	mux.HandleFunc("POST /api/transcribe", Guarded(handleTranscribe))
 	mux.HandleFunc("GET /api/explore", Guarded(s.handleExplore))
+	mux.HandleFunc("POST /api/explore/answer", Guarded(s.handleExploreAnswer))
 	mux.HandleFunc("POST /api/explore", Guarded(s.handleExplore))
 	mux.HandleFunc("GET /api/prompt-library", Guarded(s.handlePromptLibrary))
 	mux.HandleFunc("POST /api/prompt-library/preview", Guarded(s.handlePreviewPrompts))
