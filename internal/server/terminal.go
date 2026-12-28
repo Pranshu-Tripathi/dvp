@@ -85,7 +85,8 @@ func (s *Server) handleTerminals(w http.ResponseWriter, r *http.Request) {
 // {"tmux": {"session", "flags"}}.
 func (s *Server) handleNewTerminal(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		Tmux *struct {
+		Experiment string
+		Tmux       *struct {
 			Session string   `json:"session"`
 			Flags   []string `json:"flags"`
 		} `json:"tmux"`
@@ -96,7 +97,17 @@ func (s *Server) handleNewTerminal(w http.ResponseWriter, r *http.Request) {
 	}
 	var t *term.Terminal
 	var err error
-	if req.Tmux != nil {
+	if req.Experiment != "" {
+		chat, e := s.experimentByID(req.Experiment)
+		if e != nil {
+			writeErr(w, 400, e)
+			return
+		}
+		t, err = s.terms.StartIn(chat.Experiment)
+		if err == nil {
+			t.Rename(chat.Title)
+		}
+	} else if req.Tmux != nil {
 		t, err = s.terms.Attach(req.Tmux.Session, req.Tmux.Flags)
 	} else {
 		t, err = s.terms.Start()

@@ -144,6 +144,9 @@ func Available() error { return supported }
 // Start opens a terminal with a shell in the folder.
 func (m *Manager) Start() (*Terminal, error) { return m.open(newID(), m.root) }
 
+// StartIn opens a shell in a server-selected worktree.
+func (m *Manager) StartIn(dir string) (*Terminal, error) { return m.open(newID(), dir) }
+
 // Run opens a terminal named name and types line into its shell, as the
 // reader would, so the shell is still there once what it runs ends. env is
 // added to the shell's, for line to refer to what would be awkward to quote.
