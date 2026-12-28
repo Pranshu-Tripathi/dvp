@@ -35,6 +35,27 @@
 .ex-pin summary { color:var(--fg-2); cursor:pointer }
 .ex-pin pre { white-space:pre-wrap; overflow:auto; max-height:25vh }
 .ex-doc h3 { margin:10px 0 0 }
+.ex-export { padding:12px; background:var(--bg-panel); border-radius:var(--r-md) }
+.ex-export summary { cursor:pointer; color:var(--fg-2) }
+.ex-export pre { max-height:28vh; white-space:pre-wrap; overflow:auto; background:var(--bg); padding:12px }
+.ex-export form { margin-top:12px }
+.ex-export input { flex:1 1 230px }
+
+.ex-experiment { max-height:28vh; overflow:auto; background:var(--bg-panel) }
+.ex-experiment summary { padding:10px 14px; cursor:pointer }
+.ex-path { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; max-width:100% }
+.ex-list>.btn,.ex-launch .btn,.ex-tools .btn,.ex-doc .btn { background:var(--bg-panel); border:1px solid var(--border); padding:0 10px }
+.ex-list>.btn:hover,.ex-launch .btn:hover,.ex-tools .btn:hover { background:var(--bg-hover) }
+.ex-pane .btn:disabled { opacity:.6 }
+.phone .ex-bar { padding:8px 12px; gap:4px }
+.phone .ex-path { width:100% }
+.phone .ex-tabs button { padding:10px }
+.phone .ex-list .btn,.phone .ex-pane .btn { height:36px }
+.phone .p-nav:has(.p-nav-item:nth-child(7)) .p-nav-item { font-size:clamp(9px,2.65vw,12px) }
+@media(max-height:580px) {
+  .phone .ex-pane { overflow:auto }
+  .phone .ex-scroll { min-height:150px }
+}
 .ex-error { padding:8px 16px; max-height:20vh; overflow:auto }
 .ex-chat { flex:1; overflow-wrap:anywhere }
 .ex-chat .agent-start { justify-content:safe center }

@@ -59,6 +59,7 @@ export function ResearchDocs({ x, md }) {
             onClick={save}>Save revision</button>
           <button className="btn" disabled={!!busy} onClick={() => setPaper(null)}>Close{draft.dirty && " and discard"}</button>
         </div>
+        {doc && !draft.dirty && !changed && <DesignExport key={latest.id} doc={doc} x={x} />}
         {error && <div role="alert">{error}</div>}
         {changed && <div role="alert">A newer revision exists. Copy your draft and reopen the document.</div>}
         {preview ? <Markdown md={md} className="markdown agent-text" text={draft.text} /> :
@@ -66,4 +67,50 @@ export function ResearchDocs({ x, md }) {
       </>}
     </div>
   </section>;
+}
+
+function DesignExport({ x, doc }) {
+  const [error, setError] = useState("");
+  const [opening, setOpening] = useState(false);
+  const latest = doc.history.at(-1);
+  const links = doc.history.filter(r => r.artifact);
+  function download() {
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([doc.text], { type:"text/markdown;charset=utf-8" }));
+    a.download = doc.title.replace(/[^a-zA-Z0-9_.-]+/g, "-") + "-v" + doc.history.length + ".md";
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  }
+
+  async function publish() {
+    setOpening(true);
+    setError("");
+    try { await x.terminal(latest.id, true); }
+    catch (e) { setError(e.message); }
+    finally { setOpening(false); }
+  }
+
+  return <details className="ex-export">
+    <summary>Export or publish · v{doc.history.length}</summary>
+    <p>Review the exact Markdown below for sensitive information. Only this document is staged for an interactive Claude Code session. Choose who can see the Artifact in Claude.</p>
+    <pre>{doc.text}</pre>
+    <div className="ex-tools">
+      <button className="btn" onClick={download}>Download Markdown</button>
+      <button disabled={opening || !!x.busy} className="btn" onClick={publish}>Create private Claude Artifact</button>
+    </div>
+    {error && <div role="alert">{error}</div>}
+    {links.map(r => <p key={r.id}><a href={r.artifact} target="_blank" rel="noreferrer">Artifact · v{doc.history.indexOf(r)+1}</a>
+      {r !== latest && " · Design has changed"}</p>)}
+    <form className="ex-tools" onSubmit={e => {
+      e.preventDefault();
+      const fields = Object.fromEntries(new FormData(e.currentTarget));
+      x.run("artifact", { folder:x.folder.id, ...fields });
+    }}>
+      <input type="url" required name="text" aria-label="Artifact URL" placeholder="Paste the Claude Artifact URL" />
+      <select name="document" aria-label="Published revision" defaultValue={latest.id}>
+        {doc.history.map((r,i) => <option key={r.id} value={r.id}>v{i+1}</option>)}
+      </select>
+      <button disabled={!!x.busy} className="btn">Save link</button>
+    </form>
+  </details>;
 }

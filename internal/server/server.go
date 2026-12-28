@@ -94,6 +94,7 @@ type Server struct {
 	discord   boardDiscordAPI
 	discordMu sync.Mutex
 	board     *store.Board
+	exports   artifactExports
 	prompts   projectPrompts
 	boardMu   sync.Mutex // one change of a ticket's stage at a time
 	stopBoard func()
@@ -209,6 +210,7 @@ func (s *Server) CommentsPath() string { return s.store.Path() }
 // Close stops the Claude Code sessions dv is running, and its terminals.
 func (s *Server) Close() {
 	s.terms.Close()
+	s.exports.cleanup()
 	s.stopCommands()
 	s.stopNotices()
 	s.stopBoard()
@@ -331,6 +333,7 @@ func (s *Server) Handler(base string) http.Handler {
 	mux.HandleFunc("POST /api/board/{id}/discord", Guarded(s.handleTicketDiscord))
 	mux.HandleFunc("GET /api/board", Guarded(s.handleBoard))
 	mux.HandleFunc("POST /api/board", Guarded(s.handleAddTicket))
+	mux.HandleFunc("POST /api/explore/artifact", Guarded(s.handleArtifact))
 	mux.HandleFunc("POST /api/explore/handoff", Guarded(s.handleExploreHandoff))
 	mux.HandleFunc("GET /api/explore/status", Guarded(s.handleExperimentStatus))
 	mux.HandleFunc("GET /api/explore/revision", Guarded(s.handleResearchRevision))

@@ -244,6 +244,7 @@ export const api = {
 
   // board: { tickets, version, drives, templates, base }; drives is whether this dv runs its agents.
   board: () => req("/api/board"),
+  publishArtifact: revision => req("/api/explore/artifact", { method:"POST", body:JSON.stringify({ revision }) }),
   handoff: data => req("/api/explore/handoff", { method:"POST", body:JSON.stringify(data) }),
   experimentStatus: id => req("/api/explore/status?id=" + encodeURIComponent(id)),
   experimentTerminal: experiment => req("/api/terminals", { method: "POST", body: JSON.stringify({ experiment }) }),

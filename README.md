@@ -208,7 +208,52 @@ Repeat up the stack, one ticket per confirmation. DV disables merge approval
 for a stacked child until retargeted. If GitHub rejects a retarget after a
 push, the ticket retains the stack link so you can retry.
 
+## Explore a project
+
+Open **Explore** in a Git project. **Quick Ask** defaults to local `main` when
+available. Choose another local branch before asking. Each question runs
+Claude Code in restricted mode on a temporary Git archive, with only Read,
+Grep and Glob enabled. Use a current Claude Code CLI with `--restricted` and
+`--safe-mode` support. Claude receives the prompt and any source it reads.
+Uncommitted edits, symlinks, submodule contents and export-ignored files
+are outside the snapshot. Reload to check for new commits, then explicitly
+select the new commit to move a thread forward. Earlier answers keep their
+commit references. DV never fetches or switches branches for Quick Ask.
+
+Create an **Investigation** or move a conversation into one. Threads can
+use different branches. Each turn includes the last 12 exchanges, plus the
+latest answer from sibling threads and saved documents within context limits.
+Select **Save finding** to review an answer before keeping it. **Documents**
+supports Markdown, Mermaid previews and restoring earlier revisions as drafts.
+DV keeps conversation history and saved documents under the shared Git
+directory in `dv/explore`. Treat this directory as private project data.
+
+Choose **Experiment from this commit** to create a separate branch and
+checkout under `.dv/experiments` in the main checkout. **Edit prototype**
+allows Claude to edit files in that checkout. Open its terminal to run code
+or benchmarks yourself. The worktree isolates Git changes. Commands you run
+still have your normal host permissions. **Record results** prepares a draft.
+**Retire checkout** removes a clean checkout while retaining the branch.
+
+**Outcome** can record a conclusion without any delivery work. Linking a Jira
+reference uses `acli` to read the issue summary. An explicit delivery handoff
+copies the selected design revision to a new or unstarted Inbox ticket in the
+main checkout. Scope and Plan can read this copy when you move the ticket.
+No research conversation or experimental code is copied into the ticket.
+
+From a saved document, open **Export or publish**. Review the raw Markdown,
+especially for sensitive content. Download it or launch an interactive Claude
+Code session with just that design staged in a temporary folder. Creating a
+private Artifact requires a signed-in account with Artifacts enabled. Choose
+sharing permissions in Claude and paste the resulting link against the right
+revision in Explore. There is no background publishing or synchronization.
+
 ## Project prompts and skills
+
+Use **Settings → Prompts & skills** to edit the shared system prompt or a
+role-specific prompt directly. Each save adds a project revision. Load an
+older edit and save again to restore it. Local overrides survive GitHub imports.
+**Use default** clears the override. DV retains its required workflow rules.
 
 In the main checkout’s **Settings → Prompts & skills**, enter a GitHub repository,
 an optional folder, and an optional branch, tag, or commit. A blank ref follows

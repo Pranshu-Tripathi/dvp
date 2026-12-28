@@ -19,10 +19,11 @@ type researchDocument struct {
 	History []researchRevision `json:"history"`
 }
 type researchRevision struct {
-	ID     string `json:"id"`
-	Title  string `json:"title"`
-	Commit string `json:"commit"`
-	At     int64  `json:"at"`
+	Artifact string `json:"artifact,omitempty"`
+	ID       string `json:"id"`
+	Title    string `json:"title"`
+	Commit   string `json:"commit"`
+	At       int64  `json:"at"`
 }
 
 func (s *Server) documentPath(folder, rev string) string {
