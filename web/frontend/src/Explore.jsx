@@ -14,6 +14,8 @@ export function useExplore(active, models) {
   const { space, tips = {}, trunk } = data;
   const chats = space?.chats || [];
   const chat = chats.find(c => c.id === id);
+  const folders = space?.folders || [];
+  const folder = folders.find(f => f.id === chat?.folder);
   const selected = chat?.branch || context.branch || (tips.main ? "main" : tips[trunk] ? trunk : Object.keys(tips)[0]) || "";
   const commit = chat?.commit || context.commit || tips[selected];
   function changeContext(branch, commit) {
@@ -47,15 +49,26 @@ export function useExplore(active, models) {
     }
   }
   useEffect(() => { if (active) run("load"); }, [active]);
-  return { chats, chat, tips, selected, commit, changeContext, open, run, busy, error, text: drafts[id] || "", setText,
+  return { folders, folder, chats, chat, tips, selected, commit, changeContext, open, run, busy, error, text: drafts[id] || "", setText,
     models, pick, setPick, stop: () => pending.current?.abort() };
 }
 
 export function ExploreList({ x }) {
   return <nav className="ex-list" aria-label="Explore history">
     <button className="btn" disabled={!!x.busy} onClick={() => x.open("")}>+ Quick Ask</button>
+    <FolderAction x={x} action="folder" label="+ Investigation" />
+    {x.folders.length > 0 && <h4>Investigations</h4>}
+    {x.folders.map(f => <details key={f.id} open={f === x.folder}>
+      <summary>{f.title}</summary>
+      {x.chats.filter(c => c.folder === f.id).map(c => <button key={c.id} disabled={!!x.busy}
+        className="ex-item" aria-current={c === x.chat} onClick={() => x.open(c.id)}>
+        {c.title}<small>{c.branch} · {c.turns?.length || 0} answers</small>
+      </button>)}
+      <FolderAction x={x} action="thread" folder={f} label="+ Thread" />
+      <FolderAction x={x} action="rename" folder={f} label="Rename" />
+    </details>)}
     <h4>Recent questions</h4>
-    {x.chats.map(c => <button key={c.id} disabled={!!x.busy} className="ex-item" aria-current={c === x.chat}
+    {x.chats.filter(c => !c.folder).map(c => <button key={c.id} disabled={!!x.busy} className="ex-item" aria-current={c === x.chat}
       onClick={() => x.open(c.id)}>{c.title}<small>{c.branch} · {c.commit.slice(0,7)}</small></button>)}
   </nav>;
 }
@@ -68,7 +81,32 @@ export function Explore({ x, phone }) {
   }, [chat, busy, x.selected, x.tab]);
   return <main className="ex-pane">
     {phone && <details ref={menu} className="ex-menu"><summary>Explore · Workspace</summary><ExploreList x={x} /></details>}
+    {chat && <header className="ex-bar">
+      {x.folder && <strong>{x.folder.title} / {chat.title}</strong>}
+      {chat && !x.folder && <FolderAction x={x} action="promote" label="Move to investigation" />}
+    </header>}
     {error && <div className="ex-error" role="alert">{error}</div>}
     <ExploreChat x={x} phone={phone} />
   </main>;
+}
+
+function FolderAction({ x, action, folder, label }) {
+  const [editing, setEditing] = useState(false);
+  if (!editing) return <button disabled={!!x.busy} className="btn" onClick={() => setEditing(true)}>{label}</button>;
+  const move = action === "promote";
+  const rename = action === "rename";
+  return <form className="ex-form" onSubmit={async e => {
+    e.preventDefault();
+    const fields = Object.fromEntries(new FormData(e.currentTarget));
+    if (await x.run(action, { folder: folder?.id, ...fields })) setEditing(false);
+  }}>
+    {move && <select aria-label="Destination" name="folder"><option value="">New investigation</option>
+      {x.folders.map(f => <option key={f.id} value={f.id}>{f.title}</option>)}</select>}
+    <input name="title" aria-label="Name" autoFocus maxLength={80} required placeholder={action === "thread" ? "Thread name" : "Investigation name"}
+      defaultValue={rename ? folder.title : move ? x.chat.title : ""} />
+    {!move && !rename && <select name="branch" aria-label="Local branch" defaultValue={x.selected}>
+      {Object.keys(x.tips).map(name => <option key={name}>{name}</option>)}</select>}
+    <div><button disabled={!!x.busy} className="btn ex-primary">Save</button>
+      <button type="button" className="btn" onClick={() => setEditing(false)}>Cancel</button></div>
+  </form>;
 }

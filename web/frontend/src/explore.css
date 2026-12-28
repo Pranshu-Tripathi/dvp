@@ -17,6 +17,11 @@
 .ex-menu {overflow:auto;max-height:45vh;background:var(--bg-panel)}
 .ex-menu summary { padding:12px }
 .phone .ex-pane :is(textarea,input,select) {font-size:16px}
+.ex-list summary { cursor:pointer; padding:10px 4px; font-weight:550; overflow-wrap:anywhere }
+.ex-list details .ex-item { display:block; width:100%; padding-left:16px }
+.ex-list details .btn { margin:5px 4px }
+.ex-form { display:grid; min-width:0; gap:6px; padding:8px; border:1px solid var(--border); border-radius:var(--r-md) }
+.ex-list :is(input,select) { color:var(--fg); background:var(--bg); border:1px solid var(--border); padding:6px; min-width:0; font:inherit }
 .ex-error { padding:8px 16px; max-height:20vh; overflow:auto }
 .ex-chat { flex:1; overflow-wrap:anywhere }
 .ex-chat .agent-start { justify-content:safe center }

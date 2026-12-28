@@ -65,6 +65,25 @@ echo "$line"`), 0755); err != nil {
 	}
 }
 
+func TestExploreResearch(t *testing.T) {
+	r := newTrunkRepo(t)
+	a := exploreCall(t, r.s, exploreRequest{Action: "folder", Title: "Queues", Branch: "main"}, 200)
+	f := a.Folders[0]
+	b := exploreCall(t, r.s, exploreRequest{Action: "thread", Folder: f.ID, Title: "Cost", Branch: "main", Version: a.Version}, 200)
+	b.Chats[1].Turns = []question{{Answer: "same"}}
+	b.Chats = append(b.Chats, &conversation{ID: "q", Turns: []question{{Answer: "private"}}})
+	if err := r.s.saveExplore(&b); err != nil {
+		t.Fatal(err)
+	}
+	if got := b.research(b.Chats[0]); len(got.Related) != 1 || got.Related[0].Answer != "same" {
+		t.Fatal(got)
+	}
+	c := exploreCall(t, r.s, exploreRequest{Action: "promote", Chat: "q", Folder: f.ID, Version: b.Version}, 200)
+	if len(c.research(c.Chats[0]).Related) != 2 || len(c.Chats[2].Turns) != 1 {
+		t.Fatal("lost history")
+	}
+}
+
 func TestExploreSwitchCheckpoint(t *testing.T) {
 	r := newTrunkRepo(t)
 	root := r.s.repo.Root
