@@ -106,3 +106,29 @@ func TestPromptSourceRejectsUnsafeFiles(t *testing.T) {
 		}
 	}
 }
+
+func TestEditPromptVersions(t *testing.T) {
+	board, err := store.OpenBoard(t.TempDir(), "", "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := &Server{board: board, repo: &gitx.Repo{GitDir: ".git", CommonDir: ".git"}}
+	save := func(body string, want int) {
+		t.Helper()
+		w := httptest.NewRecorder()
+		s.handleEditPrompt(w, httptest.NewRequest("POST", "/", strings.NewReader(body)))
+		if w.Code != want {
+			t.Fatal(w.Code, w.Body.String())
+		}
+	}
+	save(`{"name":"../build.md"}`, 400)
+	save(`{"name":"build.md","text":"run tests"}`, 200)
+	save(`{"name":"build.md","text":"stale"}`, 409)
+	lib, _ := board.PromptLibrary()
+	save(`{"name":"build.md","version":"`+lib.Version+`","reset":true}`, 200)
+	next, _ := board.PromptLibrary()
+	edits := next.Edits["build.md"]
+	if next.Version == lib.Version || len(edits) != 2 || edits[0].Text != "run tests" || !edits[1].Reset {
+		t.Fatal(next)
+	}
+}

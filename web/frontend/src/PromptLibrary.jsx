@@ -28,7 +28,7 @@ function Change({ file }) {
 export function TicketPromptPin({ pin }) {
   if (!pin?.version) return null;
   return <div className="ticket-prompt-pin">
-    <span><IconLayers size={13} /> Pinned instructions</span>
+    <span><IconLayers size={13} /> Pinned instructions <code title={pin.version}>{pin.version.slice(0,7)}</code></span>
     {Object.entries(groups).map(([key, label]) => pin[key] && <span key={key}>{label} <code title={pin[key]}>{pin[key].slice(0, 7)}</code></span>)}
   </div>;
 }
@@ -90,6 +90,9 @@ export function PromptLibrary({ project }) {
     <header className="pl-head"><h2>Prompts &amp; skills</h2><p>Each ticket in <strong>{project}</strong> pins these files when its first role starts. Split tickets inherit their parent’s version.</p></header>
     {!library && !error && <p role="status">Loading saved source…</p>}
     {library && <>
+      <PromptEditor key={library.version} library={library} busy={busy} saved={data => {
+        setLibrary(data); setPreview(null); setNotice("Project instructions saved for future tickets.");
+      }} setBusy={setBusy} />
       <form className="pl-panel pl-source" onSubmit={check}>
         <h3><IconBranch size={16} /> GitHub source</h3>
         <label>Repository<input autoComplete="off" spellCheck={false} required placeholder="owner/repository" value={source.repo} disabled={!!busy} onChange={e => edit("repo", e.target.value)} /></label>
@@ -134,5 +137,51 @@ export function PromptLibrary({ project }) {
         </div>;
       })}
     </section>}
+  </section>;
+}
+
+function PromptEditor({ library, busy, setBusy, saved }) {
+  const [name, setName] = useState("system.md");
+  const [drafts, setDrafts] = useState({});
+  const [error, setError] = useState("");
+  const history = library.edits?.[name] || [];
+  const latest = history.at(-1);
+  const local = latest && !latest.reset;
+  const current = local ? latest.text : library.base[name] || "";
+  const text = drafts[name] ?? current;
+
+  async function save(reset) {
+    setBusy("edit");
+    setError("");
+    try {
+      saved(await api.editPrompt({ name, text, reset, version: library.version }));
+    } catch (e) { setError(e.message); }
+    finally { setBusy(""); }
+  }
+
+  return <section className="pl-panel pl-source">
+    <h3><IconFile size={16} /> Project system prompts</h3>
+    <label>Applies to
+      <select value={name} disabled={!!busy || text !== current} onChange={e => setName(e.target.value)}>
+        {Object.entries(roles).map(([key,label]) => <option key={key} value={key}>{label} · {key}</option>)}
+      </select>
+    </label>
+    <label>{local ? "Local override" : library.base[name] != null ? "From GitHub" : "Project instructions"}
+      <textarea rows={9} value={text} disabled={!!busy} placeholder="Add instructions to DV’s built-in workflow…"
+        onChange={e => setDrafts({ [name]: e.target.value })} />
+    </label>
+    <small>Shared instructions apply to all roles. Local overrides take priority over GitHub imports. DV keeps its required workflow.</small>
+    {history.length > 0 && <label>Revision history
+      <select value="" disabled={!!busy} onChange={e => setDrafts({ [name]: history[e.target.value].text })}>
+        <option value="" disabled>Load a previous edit…</option>
+        {history.map((item,i) => <option key={i} value={i} disabled={item.reset}>v{i+1} · {new Date(item.at).toLocaleString()}{item.reset && " · Reset"}</option>).reverse()}
+      </select>
+    </label>}
+    {error && <div role="alert" className="pl-error">{error}</div>}
+    <div className="pl-actions">
+      {local && <button className="btn" disabled={!!busy} onClick={() => save(true)}>Use default</button>}
+      {text !== current && <button className="btn" disabled={!!busy} onClick={() => setDrafts({})}>Discard</button>}
+      <button className="btn pl-primary" disabled={!!busy || text === current} onClick={() => save(false)}>Save revision</button>
+    </div>
   </section>;
 }

@@ -27,10 +27,17 @@ type PromptGroup struct {
 }
 
 // The prompts and skills can be updated independently from different commits.
+type PromptEdit struct {
+	Text  string `json:"text"`
+	Reset bool   `json:"reset"`
+	At    int64  `json:"at"`
+}
+
 type PromptLibrary struct {
-	Version string                 `json:"version"`
-	Source  PromptSource           `json:"source"`
-	Groups  map[string]PromptGroup `json:"groups"`
+	Edits   map[string][]PromptEdit `json:"edits,omitempty"`
+	Version string                  `json:"version"`
+	Source  PromptSource            `json:"source"`
+	Groups  map[string]PromptGroup  `json:"groups"`
 }
 
 func (b *Board) PromptLibrary() (PromptLibrary, error) {

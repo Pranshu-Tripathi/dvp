@@ -115,7 +115,13 @@ func librarySummary(library store.PromptLibrary) any {
 		slices.Sort(files)
 		groups[name] = summary{Source: g.Source, Commit: g.Commit, Files: files}
 	}
-	return map[string]any{"source": library.Source, "groups": groups}
+	base := map[string]string{}
+	for path, file := range library.Groups["prompts"].Files {
+		if promptGroup(path) == "prompts" {
+			base[path] = string(file.Data)
+		}
+	}
+	return map[string]any{"source": library.Source, "groups": groups, "version": library.Version, "base": base, "edits": library.Edits}
 }
 
 func (s *Server) handlePromptLibrary(w http.ResponseWriter, r *http.Request) {
@@ -214,4 +220,45 @@ func (s *Server) handleApplyPrompts(w http.ResponseWriter, r *http.Request) {
 	}
 	s.prompts.pending = nil
 	writeJSON(w, 200, librarySummary(library))
+}
+
+// Local overrides stay separate from imports, including when the source changes.
+func (s *Server) handleEditPrompt(w http.ResponseWriter, r *http.Request) {
+	if !s.drivesBoard() {
+		writeErr(w, 409, errNotDriver)
+		return
+	}
+	var in struct {
+		Version, Name, Text string
+		Reset               bool
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 512<<10)).Decode(&in); err != nil || promptGroup(in.Name) != "prompts" || len(in.Text) > 128<<10 || strings.ContainsRune(in.Text, 0) {
+		writeErr(w, 400, errors.New("choose a project prompt and enter up to 128 KiB of text"))
+		return
+	}
+	s.prompts.Lock()
+	defer s.prompts.Unlock()
+	lib, err := s.board.PromptLibrary()
+	if err != nil {
+		writeErr(w, 500, err)
+		return
+	}
+	if in.Version != lib.Version {
+		writeErr(w, 409, errors.New("project prompts changed. Copy your draft and reopen the editor"))
+		return
+	}
+	if lib.Edits == nil {
+		lib.Edits = make(map[string][]store.PromptEdit)
+	}
+	if in.Reset {
+		in.Text = ""
+	}
+	lib.Edits[in.Name] = append(lib.Edits[in.Name], store.PromptEdit{Text: in.Text, Reset: in.Reset, At: time.Now().UnixMilli()})
+	lib.Version = rand.Text()
+	if err = s.board.SavePromptLibrary(lib); err != nil {
+		writeErr(w, 500, err)
+		return
+	}
+	s.prompts.pending = nil
+	writeJSON(w, 200, librarySummary(lib))
 }
