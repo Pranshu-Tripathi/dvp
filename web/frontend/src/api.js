@@ -25,7 +25,7 @@ async function req(path, { retry, ...opts } = {}, at = base) {
     try {
       res = await fetch(at + path, {
         ...opts,
-        headers: opts.body ? { "content-type": "application/json" } : undefined,
+        headers: opts.body ? { "content-type": opts.body instanceof ArrayBuffer ? "application/octet-stream" : "application/json" } : undefined,
       });
       text = await res.text();
     } catch (e) {
@@ -245,6 +245,7 @@ export const api = {
   // board: { tickets, version, drives, templates, base }; drives is whether this dv runs its agents.
   board: () => req("/api/board"),
   publishArtifact: revision => req("/api/explore/artifact", { method:"POST", body:JSON.stringify({ revision }) }),
+  transcribe: (body,signal) => req("/api/transcribe", { method:"POST", body, signal }),
   handoff: data => req("/api/explore/handoff", { method:"POST", body:JSON.stringify(data) }),
   experimentStatus: id => req("/api/explore/status?id=" + encodeURIComponent(id)),
   experimentTerminal: experiment => req("/api/terminals", { method: "POST", body: JSON.stringify({ experiment }) }),

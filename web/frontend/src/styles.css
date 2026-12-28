@@ -17,6 +17,7 @@
 @import "./phone/phone.css";
 @import "./prompt-library.css";
 @import "./explore.css";
+@import "./voice.css";
 @import "./ticket-discord.css";
 @import "@xterm/xterm/css/xterm.css";
 /* Only its woff2 fonts ship; build.mjs leaves the older formats out. */

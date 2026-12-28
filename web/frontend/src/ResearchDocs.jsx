@@ -1,3 +1,4 @@
+import { Voice } from "./Voice.jsx";
 import { useState } from "react";
 import { Markdown } from "./links.js";
 import { api } from "./api.js";
@@ -50,6 +51,7 @@ export function ResearchDocs({ x, md }) {
       {draft && <>
         <input aria-label="Document title" placeholder="Document title" value={draft.title} disabled={!!busy || loading} onChange={e => update({ title:e.target.value })} />
         <div className="ex-tools">
+          {!preview && <Voice key={draft.id || "new"} value={draft.text} change={text => update({ text })} disabled={!!busy || loading} />}
           <button className="btn" onClick={() => setPreview(!preview)}>{preview ? "Edit" : "Preview"}</button>
           {latest && <select aria-label="Revision history" disabled={loading || !!busy} value="" onChange={e => restore(e.target.value)}>
             <option value="" disabled>History · v{doc.history.length}</option>

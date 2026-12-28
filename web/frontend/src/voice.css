@@ -1,0 +1,9 @@
+.voice { display:inline-flex; gap:4px; align-items:center; color:var(--fg-2); font:var(--fs-sm) var(--font-ui) }
+.voice .ghost { display:inline-grid; place-items:center; min-width:26px; min-height:28px }
+.voice .btn { color:var(--del) }
+.composer-bar:has(.voice .btn),.composer-bar:has(.voice small) { flex-wrap:wrap }
+.phone .voice .ghost { min-width:36px; min-height:38px }
+.phone .p-box-text:has(.voice .btn),.phone .p-box-text:has(.voice small) { flex-wrap:wrap }
+.phone .ex-compose footer:has(.voice .btn) > small,
+.phone .ex-compose footer:has(.voice small) > small { display:none }
+.phone .ex-compose footer:has(.voice .btn) { flex-wrap:wrap }

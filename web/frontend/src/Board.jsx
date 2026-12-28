@@ -1,3 +1,4 @@
+import { Voice } from "./Voice.jsx";
 import { DesignLink } from "./ResearchHandoff.jsx";
 import { createContext, Fragment, useCallback, useContext, useEffect, useId, useMemo, useRef, useState } from "react";
 import { BasePicker, usePublication } from "./BoardBase.jsx";
@@ -826,6 +827,7 @@ export function NewTicket({ start = "inbox", known, models, picks, onClose, onCr
         <span>Description</span>
         <textarea rows={4} value={request} onChange={(e) => setRequest(e.target.value)} placeholder="As rough as you like. Paste or drop screenshots too." />
       </label>
+      <Voice value={request} change={setRequest} />
       <Thumbs images={images} onRemove={(img) => setImages((list) => list.filter((x) => x !== img))} />
       <div className="board-field">
         <span>Labels</span>
