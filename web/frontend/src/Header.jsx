@@ -364,6 +364,8 @@ export function ModeSwitch({ mode, modes, onMode, attached, uncommitted }) {
           Board
         </button>
       )}
+      {modes.includes("explore") && <button className={cx(mode === "explore" && "on")} aria-pressed={mode === "explore"}
+        onClick={() => onMode("explore")} title="Explore local branches and investigate designs">Explore</button>}
     </div>
   );
 }

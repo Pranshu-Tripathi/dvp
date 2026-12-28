@@ -14,6 +14,7 @@ import { Choice, Menu, Row, Sheet } from "./Sheet.jsx";
 import Sessions from "./Sessions.jsx";
 import Files from "./Files.jsx";
 import { TerminalList, TerminalScreen } from "./Terminals.jsx";
+import { Explore } from "../Explore.jsx";
 import PhoneBoard from "./Board.jsx";
 import { usePush } from "./push.js";
 import { endPicking } from "./Pick.jsx";
@@ -26,6 +27,7 @@ const TABS = [
   { id: "files", label: "Files", icon: "file", on: "fileOn" },
   { id: "terminal", label: "Terminal", icon: "terminal" },
   { id: "board", label: "Board", icon: "note" },
+  { id: "explore", label: "Explore", icon: "search" },
   { id: "comments", label: "Comments", icon: "comment", on: "commentOn" },
 ];
 
@@ -198,7 +200,7 @@ export default function Phone({ app }) {
   const [boardVisited, setBoardVisited] = useState(tab === "board");
   if (tab === "board" && !boardVisited) setBoardVisited(true);
   const waiting = app.requests.length + (app.elsewhere || []).reduce((n, f) => n + (f.requests?.length || 0), 0);
-  const tabs = TABS.filter((t) => !["diff", "terminal", "board"].includes(t.id) || app.modes.includes(t.id));
+  const tabs = TABS.filter((t) => !["diff", "terminal", "board", "explore"].includes(t.id) || app.modes.includes(t.id));
 
   const title = meta?.repo || slug || "dv";
   const branch = meta?.head?.branch || (meta?.head?.sha || "").slice(0, 7);
@@ -304,6 +306,7 @@ export default function Phone({ app }) {
           )}
         </section>
 
+        {tab === "explore" && <section className="p-tab"><Explore x={app.explore} phone /></section>}
         <section className="p-tab" hidden={tab !== "board"}>
           {/* Kept once opened, so a ticket left for a file it names is there on Back. */}
           {boardVisited && (
