@@ -114,9 +114,11 @@ func exploreClaude(ctx context.Context, dir string, chat *conversation, pick exp
 }
 
 type researchContext struct {
-	Documents map[string]string
-	Title     string
-	Related   []question
+	Jira       *researchIssue
+	Conclusion string
+	Documents  map[string]string
+	Title      string
+	Related    []question
 }
 
 // Share the most recent answer per sibling, never another investigation
@@ -128,7 +130,7 @@ func (space *workspace) research(chat *conversation) researchContext {
 	}
 	for _, f := range space.Folders {
 		if f.ID == chat.Folder {
-			research.Title = f.Title
+			research.Title, research.Jira, research.Conclusion = f.Title, f.Jira, f.Conclusion
 			research.Documents = map[string]string{}
 			budget := 128 << 10
 			for _, d := range f.Documents {

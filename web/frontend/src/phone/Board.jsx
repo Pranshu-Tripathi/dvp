@@ -1,3 +1,4 @@
+import { DesignLink } from "../ResearchHandoff.jsx";
 // The Board tab: the tickets as a list, what waits on you first, and a
 // ticket's screen over it. A ticket's agents are talked to in the session
 // screen, as any session is.
@@ -217,6 +218,7 @@ function TicketScreen({ id, summary, reload, byId, known, drives, models, onBack
         </div>
         <TicketDiscord ticket={summary} drives={drives} reload={reload} />
         <TicketPromptPin pin={t.promptPin} />
+      <DesignLink ticket={t} />
         <NothingNote t={t} />
         <Suggested t={t} drives={drives} act={act} />
         {t.askingSession && (

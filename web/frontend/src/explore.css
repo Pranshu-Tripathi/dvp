@@ -31,6 +31,10 @@
 .ex-launch { padding:10px 16px; overflow-wrap:anywhere; max-height:30vh; overflow:auto }
 .ex-launch small { margin-top:6px }
 .ex-launch pre { overflow:auto }
+.ex-pin { padding:8px 16px; overflow-wrap:anywhere; flex:none }
+.ex-pin summary { color:var(--fg-2); cursor:pointer }
+.ex-pin pre { white-space:pre-wrap; overflow:auto; max-height:25vh }
+.ex-doc h3 { margin:10px 0 0 }
 .ex-error { padding:8px 16px; max-height:20vh; overflow:auto }
 .ex-chat { flex:1; overflow-wrap:anywhere }
 .ex-chat .agent-start { justify-content:safe center }

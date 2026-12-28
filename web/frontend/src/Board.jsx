@@ -1,3 +1,4 @@
+import { DesignLink } from "./ResearchHandoff.jsx";
 import { createContext, Fragment, useCallback, useContext, useEffect, useId, useMemo, useRef, useState } from "react";
 import { BasePicker, usePublication } from "./BoardBase.jsx";
 import { TicketStack } from "./TicketStack.jsx";
@@ -1195,6 +1196,7 @@ function TicketModal({ id, summary, reload, byId, known, drives, models, session
       </div>
       <TicketDiscord ticket={summary} drives={drives} reload={reload} />
       <TicketPromptPin pin={t.promptPin} />
+      <DesignLink ticket={t} />
       <NothingNote t={t} />
       <Suggested t={t} drives={drives} act={act} />
       <Steps t={t} shown={shown} onPick={pick} />
