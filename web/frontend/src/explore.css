@@ -22,6 +22,12 @@
 .ex-list details .btn { margin:5px 4px }
 .ex-form { display:grid; min-width:0; gap:6px; padding:8px; border:1px solid var(--border); border-radius:var(--r-md) }
 .ex-list :is(input,select) { color:var(--fg); background:var(--bg); border:1px solid var(--border); padding:6px; min-width:0; font:inherit }
+.ex-tabs,.ex-tools { display:flex; gap:6px; align-items:center; flex-wrap:wrap }
+.ex-tabs { padding:0 12px; border-bottom:1px solid var(--border-soft) }
+.ex-tabs button { padding:12px 8px; color:var(--fg-2); border-bottom:2px solid transparent }
+.ex-tabs [aria-pressed=true] { color:var(--fg); border-color:var(--accent) }
+.ex-doc { display:grid; gap:14px; grid-template-columns:minmax(0,1fr); width:min(100%,860px); margin:20px auto; overflow-wrap:anywhere }
+.ex-doc textarea { font:var(--fs-md)/1.6 var(--font-mono); resize:vertical }
 .ex-error { padding:8px 16px; max-height:20vh; overflow:auto }
 .ex-chat { flex:1; overflow-wrap:anywhere }
 .ex-chat .agent-start { justify-content:safe center }

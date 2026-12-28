@@ -104,8 +104,9 @@ func (s *Server) askExplore(ctx context.Context, chat *conversation, pick explor
 }
 
 type researchContext struct {
-	Title   string
-	Related []question
+	Documents map[string]string
+	Title     string
+	Related   []question
 }
 
 // Share the most recent answer per sibling, never another investigation
@@ -118,6 +119,14 @@ func (space *workspace) research(chat *conversation) researchContext {
 	for _, f := range space.Folders {
 		if f.ID == chat.Folder {
 			research.Title = f.Title
+			research.Documents = map[string]string{}
+			budget := 128 << 10
+			for _, d := range f.Documents {
+				if len(d.Text) <= budget {
+					research.Documents[d.Title] = d.Text
+					budget -= len(d.Text)
+				}
+			}
 		}
 	}
 	budget := 64 << 10

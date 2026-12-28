@@ -331,6 +331,7 @@ func (s *Server) Handler(base string) http.Handler {
 	mux.HandleFunc("POST /api/board/{id}/discord", Guarded(s.handleTicketDiscord))
 	mux.HandleFunc("GET /api/board", Guarded(s.handleBoard))
 	mux.HandleFunc("POST /api/board", Guarded(s.handleAddTicket))
+	mux.HandleFunc("GET /api/explore/revision", Guarded(s.handleResearchRevision))
 	mux.HandleFunc("GET /api/explore", Guarded(s.handleExplore))
 	mux.HandleFunc("POST /api/explore", Guarded(s.handleExplore))
 	mux.HandleFunc("GET /api/prompt-library", Guarded(s.handlePromptLibrary))
