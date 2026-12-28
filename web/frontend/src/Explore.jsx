@@ -5,6 +5,21 @@ import { api } from "./api.js";
 import { ResearchHandoff } from "./ResearchHandoff.jsx";
 import { ResearchDocs } from "./ResearchDocs.jsx";
 
+// Only the final answer is durable. Keep in-flight calls keyed by Claude
+// tool ID so parallel results settle the correct row even out of order.
+function progress(live, event) {
+  if (event.delta) return { ...live, partial: live.partial + event.delta, blocks: [{ kind: "text" }] };
+  if (event.block) return { ...live, blocks: [event.block] };
+  if (event.questions) return { ...live, question: event.questions[0], blocks: [] };
+  const call = event.call;
+  if (!call) return live;
+  const found = live.items.some(item => item.toolId === call.toolId);
+  if (!found && call.result) return live;
+  const items = found ? live.items.map(item => item.toolId === call.toolId ? { ...item, ...call } : item) :
+    [...live.items, { ...call, summaryOnly: true }];
+  return { ...live, items, blocks: [] };
+}
+
 export function useExplore(active, models) {
   const [pick, setPick] = useState({ model: "", effort: "" });
   const [data, setData] = useState({});
@@ -13,6 +28,7 @@ export function useExplore(active, models) {
   const [tab, setTab] = useState("Chat");
   const [paper, setPaper] = useState(null);
   const [drafts, setDrafts] = useState({});
+  const [live, setLive] = useState(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState("");
   const pending = useRef(null);
@@ -42,14 +58,17 @@ export function useExplore(active, models) {
     setError("");
     try {
       const request = action === "load" ? null : { version: space.version, action, branch: selected, chat: id, ...args };
-      const result = await api.explore(request, controller.signal);
+      const turn = action === "ask" || action === "prototype";
+      if (turn) setLive({ since: new Date().toISOString(), partial: "", blocks: [], items: [] });
+      const result = await api.explore(request, controller.signal, turn ? event => setLive(prev => progress(prev, event)) : null);
       setData(result);
       if (request) open(result.selected);
-      if (action === "ask" || action === "prototype") setText("");
+      if (turn) setText("");
       return result;
     } catch (e) {
       setError(e.name === "AbortError" ? "Stopped. Reload to check for a completed reply." : e.message);
     } finally {
+      setLive(null);
       pending.current = null;
       setBusy("");
     }
@@ -61,7 +80,7 @@ export function useExplore(active, models) {
     setTab("Documents");
   }
   return { tab, setTab, paper, setPaper, editPaper, folders, folder, chats, chat, tips, selected, commit, changeContext, open, run, busy, error, text: drafts[id] || "", setText,
-    models, pick, setPick, stop: () => pending.current?.abort() };
+    models, pick, setPick, live, stop: () => pending.current?.abort() };
 }
 
 export function ExploreList({ x }) {

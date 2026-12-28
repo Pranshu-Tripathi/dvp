@@ -3333,7 +3333,7 @@ function Streaming({ block, root }) {
 // Activity is what Claude is doing, while it works: an orb whose motion is the
 // kind of work, a word or two for it, and how long the turn has gone on since.
 // held is a question about a secret the turn waits on, put off from asking.
-function Activity({ live, items, root, since, held }) {
+export function Activity({ live, items, root, since, held }) {
   const [state, label] = JSON.parse(
     useDwell(JSON.stringify(held ? ["breathing", "Waiting for you: it is about to send what looks like a secret"] : activityOf(live, items, root)), ACTIVITY_DWELL_MS),
   );
@@ -3417,6 +3417,7 @@ const TOOL_ORBS = {
 // activityOf is the orb for what Claude is doing and the words beside it,
 // which name the call.
 function activityOf(live, items, root) {
+  if (live?.question) return ["breathing", "Waiting for your answer"];
   if (live?.shell && !live.shell.error && !live.shell.stopped) return ["working", "Running your command"];
   if (live?.status === "compacting") return ["weaving", "Compacting the conversation"];
   if (live?.status === "starting") return ["breathing", "Starting Antigravity"];
@@ -3452,7 +3453,7 @@ function toolSummary(tool, input = {}, root) {
     case "NotebookEdit":
       return { what: rel(input.file_path || input.notebook_path), mono: true };
     case "Grep":
-      return { what: input.pattern + (input.glob ? `  ${input.glob}` : input.path ? `  ${rel(input.path)}` : ""), mono: true };
+      return { what: (input.pattern || "") + (input.glob ? `  ${input.glob}` : input.path ? `  ${rel(input.path)}` : ""), mono: true };
     case "Glob":
       return { what: input.pattern, mono: true };
     case "WebFetch":
@@ -3480,6 +3481,19 @@ function toolSummary(tool, input = {}, root) {
   return { what: "" };
 }
 
+// A restricted conversation has tool summaries but no session transcript
+// or output endpoint. Keep the same grouping, state and disclosure controls.
+export function ToolActivity({ items }) {
+  const { byFirst, folded } = runsOf(items, true, true);
+  return items.map(item => {
+    // The question itself is rendered by Request.
+    if (folded.has(item.key) || item.tool === "AskUserQuestion") return null;
+    const run = byFirst.get(item.key);
+    return run ? <ToolGroup key={item.key} calls={run} busy running /> :
+      <ToolRow key={item.key} item={item} busy running />;
+  });
+}
+
 function ToolRow({ item, session, root, busy, running, onOpenFile }) {
   const [open, setOpen] = useState(false);
   const ref = useRef(null);
@@ -3488,6 +3502,8 @@ function ToolRow({ item, session, root, busy, running, onOpenFile }) {
   const d = r?.detail;
   const { name, what, mono } = toolSummary(item.tool, input, root);
   const seen = sawImage(item);
+  const summaryOnly = item.summaryOnly;
+  const expandable = !summaryOnly || Object.keys(input).length > 0;
   const state = toolState(item, busy, running);
   const command = item.tool === "Bash" || item.tool === "PowerShell";
   // One left in the background ran on after its result, so its time is not known.
@@ -3504,6 +3520,7 @@ function ToolRow({ item, session, root, busy, running, onOpenFile }) {
       <div className="agent-tool-row">
         <button
           className="agent-tool-toggle"
+          disabled={!expandable}
           onClick={() => {
             setOpen(!open);
             toggled(ref.current, !open);
@@ -3548,7 +3565,7 @@ function ToolRow({ item, session, root, busy, running, onOpenFile }) {
           <ToolImage src={api.agentImageURL(session, item.toolId)} detail={d} name={what} />
         ) : (
           <div className="agent-tool-body">
-            <ToolBody item={item} session={session} root={root} onOpenFile={onOpenFile} />
+            {summaryOnly ? <Fields input={input} /> : <ToolBody item={item} session={session} root={root} onOpenFile={onOpenFile} />}
           </div>
         ))}
     </div>

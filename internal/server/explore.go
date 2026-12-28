@@ -14,6 +14,8 @@ import (
 	"sync"
 	"time"
 
+	"dv/internal/agent"
+	"dv/internal/permit"
 	"dv/internal/secret"
 )
 
@@ -112,6 +114,27 @@ func (s *Server) saveExplore(space *workspace) error {
 	return secret.WritePrivate(filepath.Join(s.exploreDir(), "index.json"), data, true)
 }
 
+// A clarification answers the pending turn. It cannot enter the project
+// write queue because the turn itself holds that reservation.
+func (s *Server) handleExploreAnswer(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		ID     string
+		Answer permit.Answer
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&in); err != nil {
+		writeErr(w, 400, err)
+		return
+	}
+	s.explore.mu.Lock()
+	live := s.explore.live
+	s.explore.mu.Unlock()
+	if live == nil || !live.Answer(in.ID, in.Answer) {
+		writeErr(w, 409, errors.New("question is no longer pending"))
+		return
+	}
+	writeJSON(w, 200, true)
+}
+
 func (s *Server) handleExplore(w http.ResponseWriter, r *http.Request) {
 	if !s.repo.IsGit() {
 		writeErr(w, 400, errors.New("Explore requires a Git project"))
@@ -147,6 +170,7 @@ func (s *Server) handleExplore(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	var selected string
+	var stream *json.Encoder
 	if r.Method == http.MethodPost {
 		var in exploreRequest
 		if err = json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&in); err != nil {
@@ -157,20 +181,46 @@ func (s *Server) handleExplore(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, 409, staleExplore)
 			return
 		}
-		selected, err = s.exploreAction(ctx, &space, in, tips)
-		if err != nil {
-			writeErr(w, 400, err)
-			return
+		var emit func(agent.RestrictedEvent)
+		if (in.Action == "ask" || in.Action == "prototype") && r.Header.Get("Accept") == "application/x-ndjson" {
+			w.Header().Set("Content-Type", "application/x-ndjson")
+			w.Header().Set("Cache-Control", "no-store")
+			stream = json.NewEncoder(w)
+			emit = func(event agent.RestrictedEvent) {
+				if stream.Encode(event) != nil {
+					cancel()
+					return
+				}
+				http.NewResponseController(w).Flush()
+			}
 		}
-		if err = s.saveExplore(&space); err != nil {
-			writeErr(w, 409, err)
+		selected, err = s.exploreAction(ctx, &space, in, tips, emit)
+		status := 400
+		if err == nil {
+			status = 409
+			err = s.saveExplore(&space)
+			if err != nil {
+				s.explore.forget(selected)
+			}
+		}
+		if err != nil {
+			if stream != nil {
+				stream.Encode(map[string]string{"error": err.Error()})
+			} else {
+				writeErr(w, status, err)
+			}
 			return
 		}
 	}
-	writeJSON(w, 200, map[string]any{"space": space, "tips": tips, "trunk": s.repo.DefaultBranch(), "selected": selected})
+	result := map[string]any{"space": space, "tips": tips, "trunk": s.repo.DefaultBranch(), "selected": selected}
+	if stream != nil {
+		stream.Encode(result)
+		return
+	}
+	writeJSON(w, 200, result)
 }
 
-func (s *Server) exploreAction(ctx context.Context, space *workspace, in exploreRequest, tips map[string]string) (string, error) {
+func (s *Server) exploreAction(ctx context.Context, space *workspace, in exploreRequest, tips map[string]string, emit func(agent.RestrictedEvent)) (string, error) {
 	var chat *conversation
 	for _, c := range space.Chats {
 		if c.ID == in.Chat {
@@ -263,6 +313,7 @@ func (s *Server) exploreAction(ctx context.Context, space *workspace, in explore
 		space.Chats = append([]*conversation{exp}, space.Chats...)
 		return exp.ID, nil
 	case "retire":
+		s.explore.forget(in.Chat)
 		if err := s.retireExperiment(ctx, chat); err != nil {
 			return "", err
 		}
@@ -274,11 +325,13 @@ func (s *Server) exploreAction(ctx context.Context, space *workspace, in explore
 		if err != nil {
 			return "", err
 		}
+		s.explore.forget(chat.ID)
 		chat.Branch, chat.Commit = in.Branch, commit
 	case "refresh":
 		if chat == nil || chat.Experiment != "" || tips[chat.Branch] == "" {
 			return "", errors.New("branch no longer available")
 		}
+		s.explore.forget(chat.ID)
 		chat.Commit = tips[chat.Branch]
 	case "ask", "prototype":
 		experiment := chat != nil && chat.Experiment != ""
@@ -302,7 +355,7 @@ func (s *Server) exploreAction(ctx context.Context, space *workspace, in explore
 		if err != nil {
 			return "", err
 		}
-		answer, err := s.askExplore(ctx, chat, pick, in.Text, space.research(chat))
+		answer, err := s.askExplore(ctx, chat, pick, in.Text, space.research(chat), emit)
 		if err != nil {
 			return "", err
 		}

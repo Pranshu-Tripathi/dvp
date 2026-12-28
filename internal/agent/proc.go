@@ -43,6 +43,8 @@ type RoleLaunch struct {
 // writing it to stdout, kept running between turns so each message is not a
 // fresh start.
 type proc struct {
+	restricted *RestrictedSession
+
 	id, cwd string
 	broker  *permit.Broker
 	changed func()        // its live state moved
@@ -151,8 +153,12 @@ type Queued struct {
 func (p *proc) args(name string) []string {
 	args := []string{
 		"-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
-		"--include-partial-messages", "--permission-prompt-tool", "stdio",
+		"--include-partial-messages",
 	}
+	if p.restricted != nil {
+		return p.restricted.arguments(args)
+	}
+	args = append(args, "--permission-prompt-tool", "stdio")
 	if p.resume {
 		args = append(args, "--resume", p.id)
 		if p.resumeAt != "" {
@@ -210,6 +216,16 @@ func (p *proc) startLocked(name string) error {
 	if p.cmd != nil {
 		return nil
 	}
+	if p.restricted != nil {
+		select {
+		case <-p.restricted.closed:
+			return context.Canceled
+		default:
+		}
+		if p.exited != nil {
+			return errors.New("restricted session ended, resend to restore history")
+		}
+	}
 	if p.loadRole != nil {
 		role, err := p.loadRole()
 		if err != nil {
@@ -225,7 +241,11 @@ func (p *proc) startLocked(name string) error {
 	// Without the first, Claude Code keeps no copies of the files it edits for
 	// a session driven this way, and rewinding the code has nothing to go back
 	// to. The second has it say when a turn is over.
-	cmd.Env = append(os.Environ(), "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING=1", "CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS=1")
+	if p.restricted != nil {
+		cmd.Env = append(os.Environ(), "CLAUDE_CODE_DISABLE_ARTIFACT=1")
+	} else {
+		cmd.Env = append(os.Environ(), "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING=1", "CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS=1")
+	}
 	cmd.Env = append(cmd.Env, gateway.Env(p.model)...)
 	if p.env != nil {
 		cmd.Env = append(cmd.Env, p.env()...)
@@ -265,6 +285,9 @@ func (p *proc) startLocked(name string) error {
 	read := make(chan struct{})
 	go p.read(stdout, read)
 	go p.wait(cmd, stdout, read, p.exited, stderr)
+	if p.restricted != nil {
+		return nil
+	}
 
 	// A note the reader wrote when allowing a call can only reach Claude beside
 	// the call's result, which the PostToolUse hook is how dv hears of. The
@@ -610,6 +633,10 @@ func (p *proc) modelChanged(m *message) {
 func (p *proc) handle(line []byte) {
 	var m message
 	if json.Unmarshal(line, &m) != nil {
+		return
+	}
+	if p.restricted != nil {
+		p.restricted.receive(&m)
 		return
 	}
 	switch m.Type {
